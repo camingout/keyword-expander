@@ -4,6 +4,7 @@ from io import BytesIO
 from datetime import datetime
 from pathlib import Path
 import os
+import re
 
 import altair as alt
 import pandas as pd
@@ -82,6 +83,20 @@ def volume_sort_key(series: pd.Series) -> pd.Series:
         series.astype(str).str.replace(",", "", regex=False).str.extract(r"(\d+)")[0],
         errors="coerce",
     )
+
+
+
+def matches_negative_keyword(phrase: str, terms: list[str]) -> bool:
+    """Match negative words/phrases as whole tokens, case-insensitively."""
+    normalized_phrase = " ".join(str(phrase).casefold().split())
+    for term in terms:
+        normalized_term = " ".join(str(term).casefold().split())
+        if not normalized_term:
+            continue
+        pattern = r"(?<!\\w)" + re.escape(normalized_term).replace(r"\\ ", r"\\s+") + r"(?!\\w)"
+        if re.search(pattern, normalizedized_phrase if False else normalized_phrase, flags=re.UNICODE):
+            return True
+    return False
 
 
 def make_excel(frame: pd.DataFrame) -> bytes:
@@ -443,6 +458,86 @@ if rows:
         ]
     if selected_level != "Усі" and "Рівень" in filtered_raw:
         filtered_raw = filtered_raw[filtered_raw["Рівень"].astype(str) == selected_level]
+    # ------------------------ Negative keywords ---------------------------
+    st.markdown('<div class="ke-section" style="margin-top:1.7rem">06 · Мінус-слова</div>', unsafe_allow_html=True)
+    negative_rows = []
+    for _, candidate_row in filtered_raw.iterrows():
+        phrase = str(candidate_row.get("Ключове слово", "")).strip()
+        reason = negative_reason(phrase)
+        if reason:
+            negative_rows.append({"Ключова фраза": phrase, "Можлива причина": reason})
+    negative_candidates = pd.DataFrame(negative_rows).drop_duplicates(subset=["Ключова фраза"]) if negative_rows else pd.DataFrame(columns=["Ключова фраза", "Можлива причина"])
+
+    if negative_candidates.empty:
+        st.info("За поточними фільтрами явних кандидатів у мінус-слова не знайдено. Можна додати власні нижче.")
+        candidate_phrases = []
+    else:
+        st.caption("Автоматично знайдені потенційно нерелевантні фрази. Перевірте їх перед додаванням.")
+        st.dataframe(negative_candidates, use_container_width=True, hide_index=True, height=min(220, 38 + 35 * len(negative_candidates)))
+        candidate_phrases = negative_candidates["Ключова фраза"].tolist()
+
+    selected_negative = st.multiselect(
+        "Оберіть фрази, які потрібно додати до мінус-слів",
+        options=candidate_phrases,
+        placeholder="Оберіть одну або кілька фраз...",
+        key="selected_negative_keywords",
+    )
+    custom_negative_text = st.text_area(
+        "Власні мінус-слова або фрази",
+        placeholder="Наприклад: вакансії\\nремонт мотоциклів",
+        height=90,
+        key="custom_negative_keywords",
+        help="Вводьте по одному слову або фразі в рядку.",
+    )
+    negative_export = list(dict.fromkeys(
+        [*selected_negative, *clean_phrases(custom_negative_text)]
+    ))
+    apply_negative = st.checkbox(
+        "Виключати фрази з мінус-словами з таблиці та кластеризації",
+        value=True,
+        key="apply_negative_keywords",
+        help="Збіг шукається без урахування регістру за цілим словом або словосполученням.",
+    )
+    if negative_export:
+        st.caption(f"Підготовлено мінус-слів: {len(negative_export)}")
+        negative_txt = "\\n".join(negative_export)
+        negative_csv = pd.DataFrame({"Мінус-слово": negative_export}).to_csv(index=False).encode("utf-8-sig")
+        n1, n2, _ = st.columns([1, 1, 2])
+        with n1:
+            st.download_button(
+                "⬇ Завантажити TXT", data=negative_txt.encode("utf-8"),
+                file_name="negative-keywords.txt", mime="text/plain",
+                use_container_width=True,
+            )
+        with n2:
+            st.download_button(
+                "⬇ Завантажити CSV", data=negative_csv,
+                file_name="negative-keywords.csv", mime="text/csv",
+                use_container_width=True,
+            )
+    st.caption("Мінус-слово виключає фрази, де воно зустрічається як окреме слово або словосполучення. Архівне дослідження залишається незмінним. Підказки формуються за правилами — перевіряйте їхню релевантність.")
+
+    negative_signature = (tuple(sorted(set(negative_export))), bool(apply_negative))
+    if st.session_state.get("_negative_signature") != negative_signature:
+        st.session_state["cluster_result"] = None
+        st.session_state["_negative_signature"] = negative_signature
+
+    if apply_negative and negative_export:
+        negative_mask = filtered_raw["Ключове слово"].astype(str).apply(
+            lambda phrase: matches_negative_keyword(phrase, negative_export)
+        )
+        removed_count = int(negative_mask.sum())
+        filtered_raw = filtered_raw.loc[~negative_mask].copy()
+        if removed_count:
+            st.caption(f"Мінус-слова виключили з поточної вибірки: {removed_count} фраз.")
+
+    cluster_df = raw_df.copy()
+    if apply_negative and negative_export:
+        cluster_mask = cluster_df["Ключове слово"].astype(str).apply(
+            lambda phrase: matches_negative_keyword(phrase, negative_export)
+        )
+        cluster_df = cluster_df.loc[~cluster_mask].copy()
+
     intent_summary = filtered_raw["Намір"].value_counts() if "Намір" in filtered_raw else pd.Series(dtype=int)
     if selected_intent != "Усі" and "Намір" in filtered_raw:
         filtered_raw = filtered_raw[filtered_raw["Намір"] == selected_intent]
@@ -577,11 +672,11 @@ if rows:
 
     # ----------------------------- Clustering ------------------------------
     st.markdown('<div class="ke-section" style="margin-top:1.7rem">07 · Кластеризація ключових слів</div>', unsafe_allow_html=True)
-    st.caption("Кластеризація працює з усіма фразами поточного дослідження, незалежно від фільтрів таблиці. Дані архіву не змінюються, Google Ads API не викликається.")
-    if len(raw_df) < 3:
-        st.info("Для кластеризації потрібно щонайменше 3 різні ключові фрази.")
+    st.caption("Кластеризація працює з усіма фразами дослідження після застосування мінус-слів, незалежно від фільтрів таблиці. Дані архіву не змінюються, Google Ads API не викликається.")
+    if len(cluster_df) < 3:
+        st.info("Після застосування мінус-слів для кластеризації потрібно щонайменше 3 різні ключові фрази.")
     else:
-        max_clusters = min(15, len(raw_df) - 1)
+        max_clusters = min(15, len(cluster_df) - 1)
         default_clusters = min(8, max_clusters)
         cluster_count = st.slider(
             "Кількість груп",
@@ -593,9 +688,9 @@ if rows:
         if st.button("🧩 Кластеризувати", type="primary", use_container_width=True):
             try:
                 st.session_state["cluster_result"] = cluster_keywords(
-                    raw_df, n_clusters=cluster_count
+                    cluster_df, n_clusters=cluster_count
                 )
-                st.session_state["cluster_source_count"] = len(raw_df)
+                st.session_state["cluster_source_count"] = len(cluster_df)
                 st.session_state["cluster_count_used"] = cluster_count
             except Exception as exc:
                 st.session_state["cluster_result"] = None
@@ -624,57 +719,6 @@ if rows:
                 use_container_width=True,
             )
 
-    # ------------------------ Negative keywords ---------------------------
-    st.markdown('<div class="ke-section" style="margin-top:1.7rem">06 · Мінус-слова</div>', unsafe_allow_html=True)
-    negative_rows = []
-    for _, candidate_row in filtered_raw.iterrows():
-        phrase = str(candidate_row.get("Ключове слово", "")).strip()
-        reason = negative_reason(phrase)
-        if reason:
-            negative_rows.append({"Ключова фраза": phrase, "Можлива причина": reason})
-    negative_candidates = pd.DataFrame(negative_rows).drop_duplicates(subset=["Ключова фраза"]) if negative_rows else pd.DataFrame(columns=["Ключова фраза", "Можлива причина"])
-
-    if negative_candidates.empty:
-        st.info("За поточними фільтрами явних кандидатів у мінус-слова не знайдено. Можна додати власні нижче.")
-        candidate_phrases = []
-    else:
-        st.caption("Автоматично знайдені потенційно нерелевантні фрази. Перевірте їх перед додаванням.")
-        st.dataframe(negative_candidates, use_container_width=True, hide_index=True, height=min(220, 38 + 35 * len(negative_candidates)))
-        candidate_phrases = negative_candidates["Ключова фраза"].tolist()
-
-    selected_negative = st.multiselect(
-        "Оберіть фрази, які потрібно додати до мінус-слів",
-        options=candidate_phrases,
-        placeholder="Оберіть одну або кілька фраз...",
-    )
-    custom_negative_text = st.text_area(
-        "Власні мінус-слова або фрази",
-        placeholder="Наприклад: вакансії\nремонт мотоциклів",
-        height=90,
-        key="custom_negative_keywords",
-        help="Вводьте по одному слову або фразі в рядку.",
-    )
-    negative_export = list(dict.fromkeys(
-        [*selected_negative, *clean_phrases(custom_negative_text)]
-    ))
-    if negative_export:
-        st.caption(f"Підготовлено мінус-слів: {len(negative_export)}")
-        negative_txt = "\n".join(negative_export)
-        negative_csv = pd.DataFrame({"Мінус-слово": negative_export}).to_csv(index=False).encode("utf-8-sig")
-        n1, n2, _ = st.columns([1, 1, 2])
-        with n1:
-            st.download_button(
-                "⬇ Завантажити TXT", data=negative_txt.encode("utf-8"),
-                file_name="negative-keywords.txt", mime="text/plain",
-                use_container_width=True,
-            )
-        with n2:
-            st.download_button(
-                "⬇ Завантажити CSV", data=negative_csv,
-                file_name="negative-keywords.csv", mime="text/csv",
-                use_container_width=True,
-            )
-    st.caption("Підказки формуються за правилами, а не за даними Google Ads. Перевіряйте релевантність: мінус-слово може бути корисним для іншого типу бізнесу.")
 
 else:
     st.markdown(
