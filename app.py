@@ -300,9 +300,10 @@ with right:
                     st.caption(created_label)
                     if len(seeds) > 1:
                         st.write("Початкові фрази: " + ", ".join(seeds))
-                    m1, m2 = st.columns(2)
-                    m1.metric("Знайдено фраз", archive_item.get("keyword_count", 0))
-                    m2.metric("Пакетних викликів", archive_item.get("api_calls", 0))
+                    st.caption(
+                        f"{archive_item.get('keyword_count', 0)} фраз · "
+                        f"{archive_item.get('api_calls', 0)} пакетних викликів"
+                    )
                     cfg = archive_item.get("settings", {})
                     st.caption(
                         f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
