@@ -367,7 +367,6 @@ if start_clicked:
                 )
             st.session_state.keyword_results = rows
             st.session_state["cluster_result"] = None
-            st.session_state["cluster_comparison"] = None
             st.session_state.keyword_seeds = seeds
             run_settings = {
                 "depth": depth,
