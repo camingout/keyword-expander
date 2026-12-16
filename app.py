@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from datetime import datetime
 from pathlib import Path
 import os
 
@@ -11,6 +12,7 @@ from dotenv import load_dotenv
 
 from keyword_expander.expansion import clean_phrases, expand_keywords
 from keyword_expander.mcp_client import KeywordPlannerError
+from keyword_expander.storage import delete_run, get_run, init_storage, list_runs, save_run
 
 load_dotenv()
 
@@ -85,6 +87,43 @@ def make_excel(frame: pd.DataFrame) -> bytes:
     return buffer.getvalue()
 
 
+# ------------------------------ Archive storage ----------------------------
+init_storage()
+
+
+def restore_archive_run(run_id: int) -> None:
+    """Restore a saved study and its controls before Streamlit reruns the page."""
+    saved = get_run(run_id)
+    if not saved:
+        st.session_state["archive_notice"] = "Запис архіву не знайдено. Оновіть список."
+        return
+    settings = saved.get("settings", {})
+    st.session_state["seed_text_input"] = "\\n".join(saved.get("seeds", []))
+    st.session_state["depth"] = int(settings.get("depth", 2))
+    st.session_state["batch_size"] = int(settings.get("batch_size", 10))
+    if settings.get("language_label"):
+        st.session_state["language_label"] = settings["language_label"]
+    if settings.get("country_label"):
+        st.session_state["country_label"] = settings["country_label"]
+    st.session_state.keyword_results = saved.get("results", [])
+    st.session_state.keyword_seeds = saved.get("seeds", [])
+    st.session_state.keyword_run_info = {
+        **settings,
+        "seed_count": len(saved.get("seeds", [])),
+        "api_calls": saved.get("api_calls", 0),
+        "archive_id": saved["id"],
+    }
+    st.session_state["archive_notice"] = (
+        f"Відновлено дослідження «{saved['title']}». "
+        "Нових звернень до Google Ads API не було."
+    )
+
+
+def delete_archive_entry(run_id: int) -> None:
+    delete_run(run_id)
+    st.session_state["archive_notice"] = "Запис видалено з архіву."
+
+
 # ------------------------------ Sidebar ------------------------------------
 with st.sidebar:
     st.markdown('<div class="ke-eyebrow">WORKSPACE</div>', unsafe_allow_html=True)
@@ -92,9 +131,11 @@ with st.sidebar:
     st.caption("Інструмент для дослідження семантики")
     st.divider()
     st.markdown("### Параметри розширення")
-    depth = st.slider("Глибина ітерацій", min_value=1, max_value=5, value=2,
-                      help="Кожна наступна ітерація використовує нові знайдені фрази.")
-    batch_size = st.select_slider("Фраз в одному API-запиті", options=[10, 20, 50], value=10)
+    st.session_state.setdefault("depth", 2)
+    st.session_state.setdefault("batch_size", 10)
+    depth = st.slider("Глибина ітерацій", min_value=1, max_value=5,
+                      help="Кожна наступна ітерація використовує нові знайдені фрази.", key="depth")
+    batch_size = st.select_slider("Фраз в одному API-запиті", options=[10, 20, 50], key="batch_size")
     st.markdown(
         '<div class="ke-help">Почніть із пакета 10 фраз. Збільшуйте його, коли перевірите роботу API.</div>',
         unsafe_allow_html=True,
@@ -150,11 +191,13 @@ with st.sidebar:
                              if language_options[label] == default_language), 0)
     country_default = next((i for i, label in enumerate(country_labels)
                             if country_options[label] == default_geo), 0)
+    st.session_state.setdefault("language_label", language_labels[language_default])
+    st.session_state.setdefault("country_label", country_labels[country_default])
     selected_language_label = st.selectbox(
-        "Мова пошукових запитів", language_labels, index=language_default
+        "Мова пошукових запитів", language_labels, key="language_label"
     )
     selected_country_label = st.selectbox(
-        "Країна / геотаргетинг", country_labels, index=country_default
+        "Країна / геотаргетинг", country_labels, key="country_label"
     )
     selected_language = language_options[selected_language_label]
     selected_geo_targets = (
@@ -202,12 +245,14 @@ if "keyword_run_info" not in st.session_state:
 left, right = st.columns([1.65, 1], gap="large")
 with left:
     st.markdown('<div class="ke-section">01 · Початкові ключові слова</div>', unsafe_allow_html=True)
+    st.session_state.setdefault("seed_text_input", "")
     seed_text = st.text_area(
         "Додайте базові запити",
         height=210,
         placeholder="мотошкола Київ\nнавчання їзди на мотоциклі\nпідготовка до категорії A",
         label_visibility="collapsed",
         help="Вставте список рядками, через кому або крапку з комою.",
+        key="seed_text_input",
     )
     uploaded = st.file_uploader(
         "Або імпортуйте список із TXT / CSV",
@@ -225,17 +270,54 @@ with left:
     clear_clicked = st.button("Очистити результати", use_container_width=True)
 
 with right:
-    st.markdown('<div class="ke-section">02 · Поточна конфігурація</div>', unsafe_allow_html=True)
-    st.markdown(
-        f'<div class="ke-card">'
-        f'<div class="ke-stat-label">ГЛИБИНА</div>'
-        f'<div class="ke-stat-value">{depth} рівні</div>'
-        f'<div class="ke-stat-label" style="margin-top:16px">РОЗМІР ПАКЕТА</div>'
-        f'<div class="ke-stat-value">{batch_size} фраз</div>'
-        '<div class="ke-stat-note">Нові знайдені фрази автоматично переходять у наступну ітерацію. Повтори відсіюються.</div>'
-        '</div>',
-        unsafe_allow_html=True,
+    st.markdown('<div class="ke-section">02 · Архів досліджень</div>', unsafe_allow_html=True)
+    archive_search = st.text_input(
+        "Пошук в архіві", placeholder="Назва або початкова фраза...", key="archive_search"
     )
+    archive_runs = list_runs(limit=100, search=archive_search)
+    st.caption(f"Збережено досліджень: {len(archive_runs)}")
+    if st.session_state.get("archive_notice"):
+        st.success(st.session_state.pop("archive_notice"))
+    if not archive_runs:
+        st.markdown(
+            '<div class="ke-card"><div class="ke-help">Архів поки порожній. '
+            'Після першого успішного дослідження воно автоматично з’явиться тут.</div></div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        for archive_item in archive_runs:
+            created = archive_item.get("created_at", "")
+            try:
+                created_label = datetime.fromisoformat(created).astimezone().strftime("%d.%m.%Y · %H:%M")
+            except (TypeError, ValueError):
+                created_label = created
+            seed_preview = ", ".join(archive_item.get("seeds", [])[:3])
+            if len(archive_item.get("seeds", [])) > 3:
+                seed_preview += " …"
+            with st.expander(archive_item["title"], expanded=False):
+                st.caption(created_label)
+                st.write(seed_preview or "Без початкових фраз")
+                m1, m2 = st.columns(2)
+                m1.metric("Знайдено фраз", archive_item.get("keyword_count", 0))
+                m2.metric("Пакетних викликів", archive_item.get("api_calls", 0))
+                cfg = archive_item.get("settings", {})
+                st.caption(
+                    f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
+                    f"Глибина: {cfg.get('depth', '—')} · Пакет: {cfg.get('batch_size', '—')}"
+                )
+                b_restore, b_delete = st.columns(2)
+                with b_restore:
+                    st.button(
+                        "↩ Відновити", key=f"archive_restore_{archive_item['id']}",
+                        use_container_width=True, on_click=restore_archive_run,
+                        args=(archive_item["id"],),
+                    )
+                with b_delete:
+                    st.button(
+                        "Видалити", key=f"archive_delete_{archive_item['id']}",
+                        use_container_width=True, on_click=delete_archive_entry,
+                        args=(archive_item["id"],),
+                    )
 
 if clear_clicked:
     st.session_state.keyword_results = []
@@ -251,8 +333,10 @@ if start_clicked:
     else:
         progress_bar = st.progress(0)
         status = st.empty()
+        progress_state = {"calls": 0}
 
         def update_progress(level: int, calls: int, found: int) -> None:
+            progress_state["calls"] = calls
             progress_bar.progress(min(level / depth, 1.0))
             status.markdown(
                 f"**Обробка: ітерація {level} із {depth}**  ·  API-запитів: {calls}  ·  Нових фраз: {found}"
@@ -267,13 +351,34 @@ if start_clicked:
                 )
             st.session_state.keyword_results = rows
             st.session_state.keyword_seeds = seeds
-            st.session_state.keyword_run_info = {
+            run_settings = {
                 "depth": depth,
                 "batch_size": batch_size,
                 "seed_count": len(seeds),
+                "language": selected_language,
+                "language_label": selected_language_label,
+                "geo_target_constants": selected_geo_targets,
+                "country_label": selected_country_label,
             }
+            st.session_state.keyword_run_info = {
+                **run_settings,
+                "api_calls": progress_state["calls"],
+            }
+            try:
+                archive_id = save_run(
+                    seeds=seeds, settings=run_settings, results=rows,
+                    api_calls=progress_state["calls"],
+                )
+                st.session_state.keyword_run_info["archive_id"] = archive_id
+                status.success(
+                    f"Готово! Знайдено {len(rows)} нових ключових фраз. "
+                    "Дослідження збережено в архіві."
+                )
+            except Exception as storage_error:
+                status.warning(
+                    f"Дослідження завершено, але не вдалося зберегти його в архів: {storage_error}"
+                )
             progress_bar.progress(1.0)
-            status.success(f"Готово! Знайдено {len(rows)} нових ключових фраз.")
         except KeywordPlannerError as exc:
             st.error(str(exc))
         except Exception as exc:
