@@ -459,7 +459,7 @@ if rows:
     if selected_level != "Усі" and "Рівень" in filtered_raw:
         filtered_raw = filtered_raw[filtered_raw["Рівень"].astype(str) == selected_level]
     # ------------------------ Negative keywords ---------------------------
-    st.markdown('<div class="ke-section" style="margin-top:1.7rem">06 · Мінус-слова</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ke-section" style="margin-top:1.7rem">04 · Мінус-слова</div>', unsafe_allow_html=True)
     negative_rows = []
     for _, candidate_row in filtered_raw.iterrows():
         phrase = str(candidate_row.get("Ключове слово", "")).strip()
@@ -556,7 +556,7 @@ if rows:
     st.caption(f"Відфільтровано {total} із {total_all} знайдених фраз. *Середнє значення частотності серед фраз у поточній вибірці.")
 
     # -------------------------- Seasonality -------------------------------
-    st.markdown('<div class="ke-section" style="margin-top:1.5rem">04 · Сезонність попиту</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ke-section" style="margin-top:1.5rem">05 · Сезонність попиту</div>', unsafe_allow_html=True)
     month_names = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер",
                    "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"]
     month_lookup = {
@@ -626,7 +626,7 @@ if rows:
         st.info("Для поточної вибірки Google Ads API не повернув помісячну історію. Спробуйте змінити фільтри або перевірте include_monthly_volumes.")
 
     # -------------------------- Search intent ----------------------------
-    st.markdown('<div class="ke-section" style="margin-top:1.7rem">05 · Пошукові наміри</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ke-section" style="margin-top:1.7rem">06 · Пошукові наміри</div>', unsafe_allow_html=True)
     intent_names = ["Інформаційний", "Навігаційний", "Комерційний", "Транзакційний", "Не визначено"]
     intent_columns = st.columns(5)
     for intent_column, intent_name in zip(intent_columns, intent_names):
