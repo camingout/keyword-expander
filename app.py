@@ -93,7 +93,7 @@ def matches_negative_keyword(phrase: str, terms: list[str]) -> bool:
         normalized_term = " ".join(str(term).casefold().split())
         if not normalized_term:
             continue
-        pattern = r"(?<!\\w)" + re.escape(normalized_term).replace(r"\\ ", r"\\s+") + r"(?!\\w)"
+        pattern = r"(?<!\w)" + re.escape(normalized_term).replace(r"\\ ", r"\s+") + r"(?!\w)"
         if re.search(pattern, normalized_phrase, flags=re.UNICODE):
             return True
     return False
@@ -484,7 +484,7 @@ if rows:
     )
     custom_negative_text = st.text_area(
         "Власні мінус-слова або фрази",
-        placeholder="Наприклад: вакансії\\nремонт мотоциклів",
+        placeholder="Наприклад: вакансії\nремонт мотоциклів",
         height=90,
         key="custom_negative_keywords",
         help="Вводьте по одному слову або фразі в рядку.",
@@ -500,7 +500,7 @@ if rows:
     )
     if negative_export:
         st.caption(f"Підготовлено мінус-слів: {len(negative_export)}")
-        negative_txt = "\\n".join(negative_export)
+        negative_txt = "\n".join(negative_export)
         negative_csv = pd.DataFrame({"Мінус-слово": negative_export}).to_csv(index=False).encode("utf-8-sig")
         n1, n2, _ = st.columns([1, 1, 2])
         with n1:
