@@ -3,6 +3,7 @@ from __future__ import annotations
 from io import BytesIO
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
@@ -309,7 +310,17 @@ if rows:
         s1.metric("Пік попиту", month_names[peak_month - 1], f"{round(peak_value):,} пошуків/міс.".replace(",", " "))
         s2.metric("Найнижчий попит", month_names[low_month - 1], f"{round(low_value):,} пошуків/міс.".replace(",", " "))
         s3.metric("Місяців із даними", f"{len(month_averages)}/12")
-        st.bar_chart(seasonality_df.set_index("Місяць"), y="Середній пошук", use_container_width=True)
+        seasonality_chart = (
+            alt.Chart(seasonality_df)
+            .mark_bar()
+            .encode(
+                x=alt.X("Місяць:N", sort=month_names, title="Місяць"),
+                y=alt.Y("Середній пошук:Q", title="Середній пошук/міс."),
+                tooltip=["Місяць:N", alt.Tooltip("Середній пошук:Q", format=",")],
+            )
+            .properties(height=320)
+        )
+        st.altair_chart(seasonality_chart, use_container_width=True)
         missing_months = [month_names[m - 1] for m in range(1, 13) if m not in months_seen]
         if missing_months:
             st.caption("Немає помісячних даних для: " + ", ".join(missing_months) + ". Нулі на графіку означають відсутність даних, а не підтверджену відсутність пошуків.")
