@@ -120,10 +120,23 @@ def get_run(run_id: int) -> dict[str, Any] | None:
     return item
 
 
-def delete_run(run_id: int) -> None:
+def delete_runs(run_ids: list[int]) -> int:
+    """Delete selected archive entries and return the number of rows removed."""
+    clean_ids = sorted({int(run_id) for run_id in run_ids})
+    if not clean_ids:
+        return 0
     init_storage()
+    placeholders = ",".join("?" for _ in clean_ids)
     with _connect() as connection:
-        connection.execute("DELETE FROM research_runs WHERE id = ?", (int(run_id),))
+        cursor = connection.execute(
+            f"DELETE FROM research_runs WHERE id IN ({placeholders})",
+            clean_ids,
+        )
+        return max(0, int(cursor.rowcount))
+
+
+def delete_run(run_id: int) -> None:
+    delete_runs([run_id])
 
 
 def rename_run(run_id: int, title: str) -> None:
