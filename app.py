@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
+import os
 
 import altair as alt
 import pandas as pd
@@ -98,6 +99,71 @@ with st.sidebar:
         '<div class="ke-help">Почніть із пакета 10 фраз. Збільшуйте його, коли перевірите роботу API.</div>',
         unsafe_allow_html=True,
     )
+
+    st.divider()
+    st.markdown("### Географія та мова")
+    language_options = {
+        "Українська": "uk",
+        "Російська": "ru",
+        "Англійська": "en",
+        "Польська": "pl",
+        "Німецька": "de",
+        "Французька": "fr",
+        "Іспанська": "es",
+        "Італійська": "it",
+        "Чеська": "cs",
+        "Турецька": "tr",
+        "Усі мови": "all",
+    }
+    country_options = {
+        "Україна": "UA",
+        "Польща": "PL",
+        "США": "US",
+        "Велика Британія": "GB",
+        "Канада": "CA",
+        "Німеччина": "DE",
+        "Франція": "FR",
+        "Іспанія": "ES",
+        "Італія": "IT",
+        "Чехія": "CZ",
+        "Словаччина": "SK",
+        "Румунія": "RO",
+        "Молдова": "MD",
+        "Австрія": "AT",
+        "Швейцарія": "CH",
+        "Нідерланди": "NL",
+        "Бельгія": "BE",
+        "Швеція": "SE",
+        "Норвегія": "NO",
+        "Данія": "DK",
+        "Фінляндія": "FI",
+        "Туреччина": "TR",
+        "Австралія": "AU",
+        "Японія": "JP",
+        "Увесь світ": "",
+    }
+    default_language = os.getenv("GOOGLE_ADS_DEFAULT_LANGUAGE", "uk").lower()
+    default_geo = os.getenv("GOOGLE_ADS_DEFAULT_GEO_TARGETS", "UA").upper()
+    language_labels = list(language_options.keys())
+    country_labels = list(country_options.keys())
+    language_default = next((i for i, label in enumerate(language_labels)
+                             if language_options[label] == default_language), 0)
+    country_default = next((i for i, label in enumerate(country_labels)
+                            if country_options[label] == default_geo), 0)
+    selected_language_label = st.selectbox(
+        "Мова пошукових запитів", language_labels, index=language_default
+    )
+    selected_country_label = st.selectbox(
+        "Країна / геотаргетинг", country_labels, index=country_default
+    )
+    selected_language = language_options[selected_language_label]
+    selected_geo_targets = (
+        [country_options[selected_country_label]]
+        if country_options[selected_country_label]
+        else []
+    )
+    st.caption("Мова та країна впливають на ідеї й статистику Google Keyword Planner.")
+
     st.divider()
     st.markdown("### Підключення")
     st.markdown(
@@ -192,7 +258,11 @@ if start_clicked:
 
         try:
             with st.spinner("Звертаюся до Google Keyword Planner..."):
-                rows = expand_keywords(seeds, depth, batch_size, update_progress)
+                rows = expand_keywords(
+                    seeds, depth, batch_size, update_progress,
+                    language=selected_language,
+                    geo_target_constants=selected_geo_targets,
+                )
             st.session_state.keyword_results = rows
             st.session_state.keyword_seeds = seeds
             st.session_state.keyword_run_info = {
