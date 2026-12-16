@@ -339,7 +339,7 @@ if start_clicked:
             progress_state["calls"] = calls
             progress_bar.progress(min(level / depth, 1.0))
             status.markdown(
-                f"**Обробка: ітерація {level} із {depth}**  ·  API-запитів: {calls}  ·  Нових фраз: {found}"
+                f"**Обробка: ітерація {level} із {depth}**  ·  Пакетних викликів: {calls}  ·  Нових фраз: {found}"
             )
 
         try:
@@ -370,10 +370,10 @@ if start_clicked:
                     api_calls=progress_state["calls"],
                 )
                 st.session_state.keyword_run_info["archive_id"] = archive_id
-                status.success(
-                    f"Готово! Знайдено {len(rows)} нових ключових фраз. "
-                    "Дослідження збережено в архіві."
+                st.session_state["archive_notice"] = (
+                    f"Дослідження збережено в архіві. Знайдено {len(rows)} нових фраз."
                 )
+                st.rerun()
             except Exception as storage_error:
                 status.warning(
                     f"Дослідження завершено, але не вдалося зберегти його в архів: {storage_error}"
