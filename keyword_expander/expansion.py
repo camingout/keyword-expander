@@ -59,8 +59,8 @@ def _normalise_idea(row: dict[str, Any]) -> dict[str, Any] | None:
         "Ключове слово": str(keyword).strip(),
         "_monthly_search_volumes": monthly_volumes,
         "Середній пошук/міс.": monthly,
-        "Конкуренція": _value(row, "competition"),
-        "Індекс конкуренції": _value(row, "competitionIndex", "competition_index"),
+        "Конкуренція": _value(metrics, "competition") if _value(metrics, "competition") is not None else _value(row, "competition"),
+        "Індекс конкуренції": _value(metrics, "competitionIndex", "competition_index") if _value(metrics, "competitionIndex", "competition_index") is not None else _value(row, "competitionIndex", "competition_index"),
         "Ставка низька": _micros_to_currency(low_bid),
         "Ставка висока": _micros_to_currency(high_bid),
     }
