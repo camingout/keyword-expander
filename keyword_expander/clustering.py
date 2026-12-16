@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 import pandas as pd
 from sklearn.cluster import KMeans
@@ -28,6 +29,7 @@ def cluster_keywords(
     n_clusters: int,
     phrase_column: str = "Ключове слово",
     volume_column: str = "Середній пошук/міс.",
+    text_transform: Callable[[str], str] | None = None,
 ) -> pd.DataFrame:
     """Return phrases assigned to K-means clusters, sorted by volume descending.
 
@@ -51,7 +53,15 @@ def cluster_keywords(
     if not 2 <= int(n_clusters) < count:
         raise ValueError("Кількість груп має бути від 2 до кількості фраз мінус 1.")
 
-    texts = data[phrase_column].tolist()
+    original_texts = data[phrase_column].tolist()
+    texts = (
+        [text_transform(text) for text in original_texts]
+        if text_transform is not None
+        else original_texts
+    )
+    # A defensive fallback prevents an empty vocabulary if a lemmatizer
+    # returns an empty string for an unusual input.
+    texts = [normalized or original for normalized, original in zip(texts, original_texts)]
     vectorizer = TfidfVectorizer(
         analyzer="word",
         ngram_range=(1, 2),
