@@ -1,0 +1,13 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+google-ads.yaml
+credentials.json
+token.json
+*.db
+*.sqlite3
+exports/
+.streamlit/secrets.toml
+.DS_Store
