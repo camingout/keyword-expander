@@ -328,8 +328,8 @@ with right:
                                 args=(archive_item["id"],),
                             )
 
-    if st.session_state.get("archive_notice"):
-        st.info(st.session_state.pop("archive_notice"), icon="✅")
+if st.session_state.get("archive_notice"):
+    st.toast(st.session_state.pop("archive_notice"), icon="✅")
 
 if clear_clicked:
     st.session_state.keyword_results = []
