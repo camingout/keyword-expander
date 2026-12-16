@@ -4,6 +4,7 @@ $repo = "ncosentino/google-keyword-planner-mcp"
 $assetName = "kwp-mcp-go-windows-amd64.exe"
 $targetDir = Join-Path $PSScriptRoot "..\bin"
 $targetFile = Join-Path $targetDir $assetName
+$licenseFile = Join-Path $targetDir "UPSTREAM-LICENSE-MIT.txt"
 
 New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
 Write-Host "Checking latest Keyword Planner MCP release..."
@@ -19,4 +20,6 @@ if (-not $asset) {
 
 Write-Host "Downloading $($release.tag_name)..."
 Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $targetFile
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$repo/main/LICENSE" -OutFile $licenseFile
 Write-Host "Installed to $targetFile"
+Write-Host "Upstream MIT license saved to $licenseFile"
