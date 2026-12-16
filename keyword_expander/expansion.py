@@ -50,11 +50,14 @@ def _normalise_idea(row: dict[str, Any]) -> dict[str, Any] | None:
     keyword = _value(row, "text", "keyword", "keywordText", "searchTerm")
     if not keyword:
         return None
-    monthly = _value(row, "avgMonthlySearches", "avg_monthly_searches")
-    low_bid = _value(row, "lowTopOfPageBidMicros", "low_top_of_page_bid_micros")
-    high_bid = _value(row, "highTopOfPageBidMicros", "high_top_of_page_bid_micros")
+    metrics = _value(row, "keywordIdeaMetrics", "keyword_idea_metrics") or row
+    monthly = _value(metrics, "avgMonthlySearches", "avg_monthly_searches")
+    monthly_volumes = _value(metrics, "monthlySearchVolumes", "monthly_search_volumes") or []
+    low_bid = _value(metrics, "lowTopOfPageBidMicros", "low_top_of_page_bid_micros")
+    high_bid = _value(metrics, "highTopOfPageBidMicros", "high_top_of_page_bid_micros")
     return {
         "Ключове слово": str(keyword).strip(),
+        "_monthly_search_volumes": monthly_volumes,
         "Середній пошук/міс.": monthly,
         "Конкуренція": _value(row, "competition"),
         "Індекс конкуренції": _value(row, "competitionIndex", "competition_index"),
