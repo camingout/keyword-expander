@@ -276,8 +276,6 @@ with right:
     )
     archive_runs = list_runs(limit=100, search=archive_search)
     st.caption(f"Збережено досліджень: {len(archive_runs)}")
-    if st.session_state.get("archive_notice"):
-        st.success(st.session_state.pop("archive_notice"))
     with st.container(height=330, border=True):
         if not archive_runs:
             st.markdown(
@@ -323,6 +321,9 @@ with right:
                             use_container_width=True, on_click=delete_archive_entry,
                             args=(archive_item["id"],),
                         )
+
+if st.session_state.get("archive_notice"):
+    st.toast(st.session_state.pop("archive_notice"), icon="✅")
 
 if clear_clicked:
     st.session_state.keyword_results = []
