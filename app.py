@@ -14,6 +14,7 @@ from keyword_expander.expansion import clean_phrases, expand_keywords
 from keyword_expander.mcp_client import KeywordPlannerError
 from keyword_expander.storage import delete_run, get_run, init_storage, list_runs, save_run
 from keyword_expander.search_intent import classify_intent, negative_reason
+from keyword_expander.clustering import cluster_keywords
 
 load_dotenv()
 
@@ -116,6 +117,7 @@ def restore_archive_run(run_id: int) -> None:
         "api_calls": saved.get("api_calls", 0),
         "archive_id": saved["id"],
     }
+    st.session_state["cluster_result"] = None
     st.session_state["last_restored_archive_id"] = run_id
     st.session_state["archive_notice"] = (
         f"Відновлено «{saved['title']}». Нових звернень до Google Ads API не було."
@@ -336,6 +338,7 @@ if clear_clicked:
     st.session_state.keyword_results = []
     st.session_state.keyword_seeds = []
     st.session_state.keyword_run_info = {}
+    st.session_state["cluster_result"] = None
     st.rerun()
 
 # ------------------------------ Run ----------------------------------------
@@ -363,6 +366,7 @@ if start_clicked:
                     geo_target_constants=selected_geo_targets,
                 )
             st.session_state.keyword_results = rows
+            st.session_state["cluster_result"] = None
             st.session_state.keyword_seeds = seeds
             run_settings = {
                 "depth": depth,
@@ -570,6 +574,55 @@ if rows:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
         )
+
+    # ----------------------------- Clustering ------------------------------
+    st.markdown('<div class="ke-section" style="margin-top:1.7rem">07 · Кластеризація ключових слів</div>', unsafe_allow_html=True)
+    st.caption("Кластеризація працює з усіма фразами поточного дослідження, незалежно від фільтрів таблиці. Дані архіву не змінюються, Google Ads API не викликається.")
+    if len(raw_df) < 3:
+        st.info("Для кластеризації потрібно щонайменше 3 різні ключові фрази.")
+    else:
+        max_clusters = min(15, len(raw_df) - 1)
+        default_clusters = min(8, max_clusters)
+        cluster_count = st.slider(
+            "Максимальна кількість груп",
+            min_value=2,
+            max_value=max_clusters,
+            value=default_clusters,
+            key="cluster_count",
+        )
+        if st.button("🧩 Кластеризувати", type="primary", use_container_width=True):
+            try:
+                st.session_state["cluster_result"] = cluster_keywords(
+                    raw_df, n_clusters=cluster_count
+                )
+                st.session_state["cluster_source_count"] = len(raw_df)
+                st.session_state["cluster_count_used"] = cluster_count
+            except Exception as exc:
+                st.session_state["cluster_result"] = None
+                st.error(f"Не вдалося виконати кластеризацію: {exc}")
+
+        cluster_result = st.session_state.get("cluster_result")
+        if cluster_result is not None and not cluster_result.empty:
+            cluster_total = cluster_result["Група"].nunique()
+            st.caption(
+                f"Сформовано {cluster_total} груп із "
+                f"{len(cluster_result)} фраз. Назва кожної групи — "
+                "її найчастотніша фраза; порядок фраз — за спаданням частотності."
+            )
+            st.dataframe(
+                cluster_result,
+                use_container_width=True,
+                hide_index=True,
+                height=min(650, 42 + 35 * len(cluster_result)),
+            )
+            cluster_csv = cluster_result.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                "⬇ Завантажити кластери CSV",
+                data=cluster_csv,
+                file_name="keyword-clusters.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
 
     # ------------------------ Negative keywords ---------------------------
     st.markdown('<div class="ke-section" style="margin-top:1.7rem">06 · Мінус-слова</div>', unsafe_allow_html=True)
