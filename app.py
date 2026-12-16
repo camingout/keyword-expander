@@ -220,8 +220,12 @@ with left:
             seed_text = imported
             st.caption(f"Імпортовано файл: {uploaded.name}")
 
+    st.write("")
+    start_clicked = st.button("🚀  Запустити розширення", type="primary", use_container_width=True)
+    clear_clicked = st.button("Очистити результати", use_container_width=True)
+
 with right:
-    st.markdown('<div class="ke-section">02 · Налаштування запуску</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ke-section">02 · Поточна конфігурація</div>', unsafe_allow_html=True)
     st.markdown('<div class="ke-card">', unsafe_allow_html=True)
     st.markdown("**Поточна конфігурація**")
     st.markdown(f'<div class="ke-stat-label">ГЛИБИНА</div><div class="ke-stat-value">{depth} рівні</div>', unsafe_allow_html=True)
@@ -231,9 +235,6 @@ with right:
         unsafe_allow_html=True,
     )
     st.markdown("</div>", unsafe_allow_html=True)
-    st.write("")
-    start_clicked = st.button("🚀  Запустити розширення", type="primary", use_container_width=True)
-    clear_clicked = st.button("Очистити результати", use_container_width=True)
 
 if clear_clicked:
     st.session_state.keyword_results = []
