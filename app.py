@@ -522,21 +522,60 @@ if rows:
         st.session_state["cluster_result"] = None
         st.session_state["_negative_signature"] = negative_signature
 
-    if apply_negative and negative_export:
-        negative_mask = filtered_raw["Ключове слово"].astype(str).apply(
-            lambda phrase: matches_negative_keyword(phrase, negative_export)
+    # Count matches for every negative term against the complete research array.
+    # A phrase can match more than one term, so per-term counts may overlap.
+    negative_term_masks = {}
+    negative_union_mask = pd.Series(False, index=raw_df.index, dtype=bool)
+    if negative_export and "Ключове слово" in raw_df:
+        all_phrases = raw_df["Ключове слово"].fillna("").astype(str)
+        for term in negative_export:
+            term_mask = all_phrases.apply(
+                lambda phrase, current_term=term: matches_negative_keyword(
+                    phrase, [current_term]
+                )
+            )
+            negative_term_masks[term] = term_mask
+            negative_union_mask |= term_mask
+
+    if negative_export:
+        negative_stats = pd.DataFrame([
+            {
+                "Мінус-слово / фраза": term,
+                "Збігів у масиві": int(term_mask.sum()),
+            }
+            for term, term_mask in negative_term_masks.items()
+        ])
+        if not negative_stats.empty:
+            st.markdown("**Ефективність мінус-слів**")
+            st.dataframe(
+                negative_stats,
+                use_container_width=True,
+                hide_index=True,
+                height=min(260, 38 + 35 * len(negative_stats)),
+            )
+        unique_removed_count = int(negative_union_mask.sum())
+        st.caption(
+            f"Усього унікальних фраз, що збігаються з мінус-словами: "
+            f"{unique_removed_count} із {len(raw_df)}."
         )
-        removed_count = int(negative_mask.sum())
-        filtered_raw = filtered_raw.loc[~negative_mask].copy()
-        if removed_count:
-            st.caption(f"Мінус-слова виключили з поточної вибірки: {removed_count} фраз.")
+        st.caption(
+            "Лічильник кожного мінус-слова показує кількість фраз у всьому масиві "
+            "дослідження. Якщо одна фраза відповідає кільком мінус-словам, "
+            "вона враховується в лічильнику кожного з них, але лише один раз "
+            "у загальній кількості."
+        )
+
+    removed_indices = raw_df.index[negative_union_mask]
+    if apply_negative and negative_export:
+        filtered_raw = filtered_raw.loc[
+            ~filtered_raw.index.isin(removed_indices)
+        ].copy()
 
     cluster_df = raw_df.copy()
     if apply_negative and negative_export:
-        cluster_mask = cluster_df["Ключове слово"].astype(str).apply(
-            lambda phrase: matches_negative_keyword(phrase, negative_export)
-        )
-        cluster_df = cluster_df.loc[~cluster_mask].copy()
+        cluster_df = cluster_df.loc[
+            ~cluster_df.index.isin(removed_indices)
+        ].copy()
 
     intent_summary = filtered_raw["Намір"].value_counts() if "Намір" in filtered_raw else pd.Series(dtype=int)
     if selected_intent != "Усі" and "Намір" in filtered_raw:
