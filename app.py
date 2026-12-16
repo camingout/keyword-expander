@@ -226,14 +226,16 @@ with left:
 
 with right:
     st.markdown('<div class="ke-section">02 · Поточна конфігурація</div>', unsafe_allow_html=True)
-    st.markdown('<div class="ke-card">', unsafe_allow_html=True)
-    st.markdown(f'<div class="ke-stat-label">ГЛИБИНА</div><div class="ke-stat-value">{depth} рівні</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="ke-stat-label" style="margin-top:16px">РОЗМІР ПАКЕТА</div><div class="ke-stat-value">{batch_size} фраз</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="ke-stat-note">Нові знайдені фрази автоматично переходять у наступну ітерацію. Повтори відсіюються.</div>',
+        f'<div class="ke-card">'
+        f'<div class="ke-stat-label">ГЛИБИНА</div>'
+        f'<div class="ke-stat-value">{depth} рівні</div>'
+        f'<div class="ke-stat-label" style="margin-top:16px">РОЗМІР ПАКЕТА</div>'
+        f'<div class="ke-stat-value">{batch_size} фраз</div>'
+        '<div class="ke-stat-note">Нові знайдені фрази автоматично переходять у наступну ітерацію. Повтори відсіюються.</div>'
+        '</div>',
         unsafe_allow_html=True,
     )
-    st.markdown("</div>", unsafe_allow_html=True)
 
 if clear_clicked:
     st.session_state.keyword_results = []
