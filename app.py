@@ -94,7 +94,7 @@ def matches_negative_keyword(phrase: str, terms: list[str]) -> bool:
         if not normalized_term:
             continue
         pattern = r"(?<!\\w)" + re.escape(normalized_term).replace(r"\\ ", r"\\s+") + r"(?!\\w)"
-        if re.search(pattern, normalizedized_phrase if False else normalized_phrase, flags=re.UNICODE):
+        if re.search(pattern, normalized_phrase, flags=re.UNICODE):
             return True
     return False
 
