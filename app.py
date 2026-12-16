@@ -93,7 +93,7 @@ def matches_negative_keyword(phrase: str, terms: list[str]) -> bool:
         normalized_term = " ".join(str(term).casefold().split())
         if not normalized_term:
             continue
-        pattern = r"(?<!\w)" + re.escape(normalized_term).replace(r"\\ ", r"\s+") + r"(?!\w)"
+        pattern = r"(?<!\w)" + re.escape(normalized_term).replace(r"\ ", r"\s+") + r"(?!\w)"
         if re.search(pattern, normalized_phrase, flags=re.UNICODE):
             return True
     return False
