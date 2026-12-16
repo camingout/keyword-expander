@@ -20,15 +20,28 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-echo Installing dependencies...
+echo Installing Python dependencies...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
+if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+if errorlevel 1 goto failed
 
 if not exist ".env" (
     copy ".env.example" ".env" >nul
-    echo Created .env from .env.example. Add your API credentials there later.
+    echo Created .env from .env.example.
 )
 
+echo Installing Google Keyword Planner engine...
+powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\install_keyword_planner.ps1"
+if errorlevel 1 goto failed
+
 echo.
-echo Setup complete. Run run.bat to start the app.
+echo Setup complete. Fill in .env and run run.bat.
 pause
+exit /b 0
+
+:failed
+echo.
+echo Setup failed. Check the error above and try again.
+pause
+exit /b 1
