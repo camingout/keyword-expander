@@ -302,31 +302,31 @@ with right:
                 entry_key = "archive_entry_restored" if is_last_restored else f"archive_entry_{archive_item['id']}"
                 with st.container(key=entry_key):
                     with st.expander(("✓  " if is_last_restored else "") + row_label, expanded=is_last_restored):
-                    st.caption(created_label)
-                    if len(seeds) > 1:
-                        st.write("Початкові фрази: " + ", ".join(seeds))
-                    st.caption(
-                        f"{archive_item.get('keyword_count', 0)} фраз · "
-                        f"{archive_item.get('api_calls', 0)} пакетних викликів"
-                    )
-                    cfg = archive_item.get("settings", {})
-                    st.caption(
-                        f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
-                        f"Глибина: {cfg.get('depth', '—')} · Пакет: {cfg.get('batch_size', '—')}"
-                    )
-                    b_restore, b_delete = st.columns(2)
-                    with b_restore:
-                        st.button(
-                            "↩ Відновити", key=f"archive_restore_{archive_item['id']}",
-                            use_container_width=True, on_click=restore_archive_run,
-                            args=(archive_item["id"],),
+                        st.caption(created_label)
+                        if len(seeds) > 1:
+                            st.write("Початкові фрази: " + ", ".join(seeds))
+                        st.caption(
+                            f"{archive_item.get('keyword_count', 0)} фраз · "
+                            f"{archive_item.get('api_calls', 0)} пакетних викликів"
                         )
-                    with b_delete:
-                        st.button(
-                            "Видалити", key=f"archive_delete_{archive_item['id']}",
-                            use_container_width=True, on_click=delete_archive_entry,
-                            args=(archive_item["id"],),
+                        cfg = archive_item.get("settings", {})
+                        st.caption(
+                            f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
+                            f"Глибина: {cfg.get('depth', '—')} · Пакет: {cfg.get('batch_size', '—')}"
                         )
+                        b_restore, b_delete = st.columns(2)
+                        with b_restore:
+                            st.button(
+                                "↩ Відновити", key=f"archive_restore_{archive_item['id']}",
+                                use_container_width=True, on_click=restore_archive_run,
+                                args=(archive_item["id"],),
+                            )
+                        with b_delete:
+                            st.button(
+                                "Видалити", key=f"archive_delete_{archive_item['id']}",
+                                use_container_width=True, on_click=delete_archive_entry,
+                                args=(archive_item["id"],),
+                            )
 
     if st.session_state.get("archive_notice"):
         st.info(st.session_state.pop("archive_notice"), icon="✅")
