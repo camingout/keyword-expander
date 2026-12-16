@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 from keyword_expander.expansion import clean_phrases, expand_keywords
 from keyword_expander.mcp_client import KeywordPlannerError
-from keyword_expander.storage import delete_run, get_run, init_storage, list_runs, save_run
+from keyword_expander.storage import delete_runs, get_run, init_storage, list_runs, save_run
 from keyword_expander.search_intent import classify_intent, negative_reason
 from keyword_expander.clustering import cluster_keywords
 
@@ -139,9 +139,27 @@ def restore_archive_run(run_id: int) -> None:
     )
 
 
-def delete_archive_entry(run_id: int) -> None:
-    delete_run(run_id)
-    st.session_state["archive_notice"] = "Запис видалено з архіву."
+def request_archive_delete(run_ids: list[int]) -> None:
+    st.session_state["pending_archive_delete_ids"] = sorted({int(run_id) for run_id in run_ids})
+
+
+def confirm_archive_delete() -> None:
+    run_ids = st.session_state.get("pending_archive_delete_ids", [])
+    if not run_ids:
+        return
+    deleted_count = delete_runs(run_ids)
+    for run_id in run_ids:
+        st.session_state.pop(f"archive_select_{run_id}", None)
+    if st.session_state.get("last_restored_archive_id") in run_ids:
+        st.session_state.pop("last_restored_archive_id", None)
+    st.session_state["pending_archive_delete_ids"] = []
+    st.session_state["archive_notice"] = (
+        f"Видалено записів з архіву: {deleted_count}. Поточні результати в робочій області не змінено."
+    )
+
+
+def cancel_archive_delete() -> None:
+    st.session_state["pending_archive_delete_ids"] = []
 
 
 # ------------------------------ Sidebar ------------------------------------
@@ -332,7 +350,11 @@ with right:
                             f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
                             f"Глибина: {cfg.get('depth', '—')} · Пакет: {cfg.get('batch_size', '—')}"
                         )
-                        b_restore, b_delete = st.columns(2)
+                        b_select, b_restore, b_delete = st.columns([0.8, 1, 1])
+                        with b_select:
+                            st.checkbox(
+                                "Обрати", key=f"archive_select_{archive_item['id']}"
+                            )
                         with b_restore:
                             st.button(
                                 "↩ Відновити", key=f"archive_restore_{archive_item['id']}",
@@ -342,9 +364,41 @@ with right:
                         with b_delete:
                             st.button(
                                 "Видалити", key=f"archive_delete_{archive_item['id']}",
-                                use_container_width=True, on_click=delete_archive_entry,
-                                args=(archive_item["id"],),
+                                use_container_width=True, on_click=request_archive_delete,
+                                args=([archive_item["id"]],),
                             )
+
+    selected_archive_ids = [
+        item["id"] for item in archive_runs
+        if st.session_state.get(f"archive_select_{item['id']}", False)
+    ]
+    if selected_archive_ids:
+        st.button(
+            f"🗑 Видалити вибрані ({len(selected_archive_ids)})",
+            key="archive_delete_selected",
+            use_container_width=True,
+            on_click=request_archive_delete,
+            args=(selected_archive_ids,),
+        )
+
+    pending_archive_ids = st.session_state.get("pending_archive_delete_ids", [])
+    if pending_archive_ids:
+        st.warning(
+            f"Підтвердіть видалення {len(pending_archive_ids)} запис(ів). "
+            "Цю дію неможливо скасувати."
+        )
+        confirm_col, cancel_col = st.columns(2)
+        with confirm_col:
+            st.button(
+                "Так, видалити", key="archive_confirm_delete",
+                type="primary", use_container_width=True,
+                on_click=confirm_archive_delete,
+            )
+        with cancel_col:
+            st.button(
+                "Скасувати", key="archive_cancel_delete",
+                use_container_width=True, on_click=cancel_archive_delete,
+            )
 
 if st.session_state.get("archive_notice"):
     st.toast(st.session_state.pop("archive_notice"), icon="✅")
