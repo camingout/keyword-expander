@@ -743,6 +743,38 @@ if rows:
                 f"{len(cluster_result)} фраз. Назва кожної групи — "
                 "її найчастотніша фраза; порядок фраз — за спаданням частотності."
             )
+
+            # Aggregate monthly search volume for each cluster.
+            cluster_summary = (
+                cluster_result.groupby("Група", sort=False)
+                .agg(
+                    **{
+                        "Кількість фраз": ("Ключова фраза", "count"),
+                        "Сумарна частотність/міс.": ("Частотність", "sum"),
+                    }
+                )
+                .reset_index()
+                .sort_values("Сумарна частотність/міс.", ascending=False, kind="stable")
+                .reset_index(drop=True)
+            )
+            cluster_summary["Сумарна частотність/міс."] = (
+                cluster_summary["Сумарна частотність/міс."].map(
+                    lambda value: f"{int(value):,}".replace(",", " ")
+                )
+            )
+            st.markdown("**Сумарна частотність за групами**")
+            st.dataframe(
+                cluster_summary,
+                use_container_width=True,
+                hide_index=True,
+            )
+            st.caption(
+                "Сума частотностей усіх фраз у групі. Це арифметична сума оцінок "
+                "Keyword Planner; близькі за змістом запити можуть мати спільний попит, "
+                "тому показник не є кількістю унікальних пошуків або користувачів."
+            )
+
+            st.markdown("**Фрази всередині груп**")
             st.dataframe(
                 cluster_result,
                 use_container_width=True,
