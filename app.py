@@ -278,46 +278,51 @@ with right:
     st.caption(f"Збережено досліджень: {len(archive_runs)}")
     if st.session_state.get("archive_notice"):
         st.success(st.session_state.pop("archive_notice"))
-    if not archive_runs:
-        st.markdown(
-            '<div class="ke-card"><div class="ke-help">Архів поки порожній. '
-            'Після першого успішного дослідження воно автоматично з’явиться тут.</div></div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        for archive_item in archive_runs:
-            created = archive_item.get("created_at", "")
-            try:
-                created_label = datetime.fromisoformat(created).astimezone().strftime("%d.%m.%Y · %H:%M")
-            except (TypeError, ValueError):
-                created_label = created
-            seed_preview = ", ".join(archive_item.get("seeds", [])[:3])
-            if len(archive_item.get("seeds", [])) > 3:
-                seed_preview += " …"
-            with st.expander(archive_item["title"], expanded=False):
-                st.caption(created_label)
-                st.write(seed_preview or "Без початкових фраз")
-                m1, m2 = st.columns(2)
-                m1.metric("Знайдено фраз", archive_item.get("keyword_count", 0))
-                m2.metric("Пакетних викликів", archive_item.get("api_calls", 0))
-                cfg = archive_item.get("settings", {})
-                st.caption(
-                    f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
-                    f"Глибина: {cfg.get('depth', '—')} · Пакет: {cfg.get('batch_size', '—')}"
-                )
-                b_restore, b_delete = st.columns(2)
-                with b_restore:
-                    st.button(
-                        "↩ Відновити", key=f"archive_restore_{archive_item['id']}",
-                        use_container_width=True, on_click=restore_archive_run,
-                        args=(archive_item["id"],),
+    with st.container(height=620, border=True):
+        if not archive_runs:
+            st.markdown(
+                '<div class="ke-help">Архів поки порожній. '
+                'Після першого успішного дослідження воно автоматично з’явиться тут.</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            for archive_item in archive_runs:
+                created = archive_item.get("created_at", "")
+                try:
+                    created_dt = datetime.fromisoformat(created).astimezone()
+                    created_time = created_dt.strftime("%H:%M")
+                    created_label = created_dt.strftime("%d.%m.%Y · %H:%M")
+                except (TypeError, ValueError):
+                    created_time = "--:--"
+                    created_label = created
+                seeds = archive_item.get("seeds", [])
+                primary_seed = seeds[0] if seeds else archive_item.get("title", "Дослідження")
+                row_label = f"{created_time}  ·  {primary_seed}"
+                with st.expander(row_label, expanded=False):
+                    st.caption(created_label)
+                    if len(seeds) > 1:
+                        st.write("Початкові фрази: " + ", ".join(seeds))
+                    m1, m2 = st.columns(2)
+                    m1.metric("Знайдено фраз", archive_item.get("keyword_count", 0))
+                    m2.metric("Пакетних викликів", archive_item.get("api_calls", 0))
+                    cfg = archive_item.get("settings", {})
+                    st.caption(
+                        f"{cfg.get('country_label', '—')} · {cfg.get('language_label', '—')} · "
+                        f"Глибина: {cfg.get('depth', '—')} · Пакет: {cfg.get('batch_size', '—')}"
                     )
-                with b_delete:
-                    st.button(
-                        "Видалити", key=f"archive_delete_{archive_item['id']}",
-                        use_container_width=True, on_click=delete_archive_entry,
-                        args=(archive_item["id"],),
-                    )
+                    b_restore, b_delete = st.columns(2)
+                    with b_restore:
+                        st.button(
+                            "↩ Відновити", key=f"archive_restore_{archive_item['id']}",
+                            use_container_width=True, on_click=restore_archive_run,
+                            args=(archive_item["id"],),
+                        )
+                    with b_delete:
+                        st.button(
+                            "Видалити", key=f"archive_delete_{archive_item['id']}",
+                            use_container_width=True, on_click=delete_archive_entry,
+                            args=(archive_item["id"],),
+                        )
 
 if clear_clicked:
     st.session_state.keyword_results = []
