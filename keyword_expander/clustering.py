@@ -53,6 +53,11 @@ def cluster_keywords(
     if not 2 <= int(n_clusters) < count:
         raise ValueError("Кількість груп має бути від 2 до кількості фраз мінус 1.")
 
+    # Sort by search volume before vectorization and clustering.
+    # Stable sorting preserves the original order for phrases with equal volume.
+    data["_volume"] = data[volume_column].map(_numeric_volume)
+    data = data.sort_values("_volume", ascending=False, kind="stable").reset_index(drop=True)
+
     original_texts = data[phrase_column].tolist()
     texts = (
         [text_transform(text) for text in original_texts]
@@ -92,7 +97,6 @@ def cluster_keywords(
         max_iter=300,
     ).fit_predict(features)
 
-    data["_volume"] = data[volume_column].map(_numeric_volume)
     data["_cluster"] = labels
     data["_order"] = range(len(data))
 
