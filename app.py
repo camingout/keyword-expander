@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -9,86 +12,272 @@ from keyword_expander.mcp_client import KeywordPlannerError
 
 load_dotenv()
 
-st.set_page_config(page_title="Keyword Expander", page_icon="🔎", layout="wide")
-st.title("Keyword Expander")
-st.caption("Локальне розширення семантичного ядра на реальних даних Google Keyword Planner.")
-
-with st.sidebar:
-    st.subheader("Параметри")
-    depth = st.slider("Глибина розширення", min_value=1, max_value=5, value=2)
-    batch_size = st.selectbox("Фраз у одному запиті", [10, 20, 50], index=0)
-    st.caption("Для обережного старту рекомендовано залишити 10 фраз у пакеті.")
-
-st.subheader("Початкові ключові слова")
-seed_text = st.text_area(
-    "Вставте фрази — кожну з нового рядка",
-    height=190,
-    placeholder="мотошкола Київ\nнавчання їзди на мотоциклі\nпідготовка до категорії A",
+st.set_page_config(
+    page_title="Keyword Expander",
+    page_icon="🔎",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-if st.button("Розширити семантику", type="primary", disabled=not seed_text.strip()):
+# ------------------------------ Styling ------------------------------------
+st.markdown(
+    """
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+      :root { --ke-bg:#0b1020; --ke-panel:#111a2e; --ke-line:#25324a; --ke-muted:#93a4bd; --ke-text:#edf3ff; --ke-accent:#8b9cff; }
+      .stApp { background: radial-gradient(ellipse at 15% 0%, #172448 0%, #0b1020 48%); color:var(--ke-text); }
+      html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
+      [data-testid="stHeader"] { background:transparent; }
+      [data-testid="stSidebar"] { background:#0d1527; border-right:1px solid var(--ke-line); }
+      [data-testid="stSidebar"] * { color:var(--ke-text); }
+      .block-container { padding-top:2rem; padding-bottom:3rem; max-width:1500px; }
+      h1,h2,h3 { font-family:'Manrope',sans-serif !important; letter-spacing:-.035em; }
+      h1 { font-size:2.25rem !important; font-weight:800 !important; }
+      .ke-eyebrow { color:#9eafff; text-transform:uppercase; font-size:.72rem; font-weight:700; letter-spacing:.16em; margin-bottom:.55rem; }
+      .ke-subtitle { color:#a9b7cc; font-size:1rem; margin-top:-.65rem; }
+      .ke-card { background:linear-gradient(145deg,rgba(24,37,62,.96),rgba(15,24,42,.96)); border:1px solid var(--ke-line); border-radius:18px; padding:20px 22px; }
+      .ke-stat-label { color:#9aabc3; font-size:.78rem; font-weight:600; margin-bottom:7px; }
+      .ke-stat-value { color:#f3f6ff; font-family:'Manrope',sans-serif; font-size:1.75rem; font-weight:800; line-height:1.1; }
+      .ke-stat-note { color:#8194b1; font-size:.75rem; margin-top:7px; }
+      .ke-pill { display:inline-block; border:1px solid #34466a; border-radius:999px; padding:5px 10px; color:#b9c6ff; background:#172341; font-size:.72rem; font-weight:700; }
+      .ke-section { font-family:'Manrope',sans-serif; font-size:1.1rem; font-weight:800; color:#f0f4ff; margin: .2rem 0 .8rem; }
+      div[data-testid="stTextArea"] textarea, div[data-testid="stTextInput"] input { background:#0d172a; border:1px solid #2b3b59; border-radius:12px; color:#edf3ff; }
+      div[data-testid="stSelectbox"] > div > div { background:#101b30; border-color:#2b3b59; }
+      .stButton > button, .stDownloadButton > button { border-radius:11px; font-weight:700; min-height:2.7rem; }
+      .stButton > button[kind="primary"] { background:linear-gradient(100deg,#6679f5,#8b72e8); border:0; color:white; }
+      .stButton > button[kind="secondary"], .stDownloadButton > button { background:#17243d; border:1px solid #344765; color:#e7edff; }
+      [data-testid="stMetric"] { background:#111c31; border:1px solid #263652; padding:14px 16px; border-radius:14px; }
+      [data-testid="stDataFrame"] { border:1px solid #283954; border-radius:12px; overflow:hidden; }
+      hr { border-color:#263650; }
+      .ke-help { color:#8fa2bd; font-size:.82rem; line-height:1.55; }
+      @media (max-width: 700px) { h1 {font-size:1.8rem !important;} .block-container {padding:1rem;} }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ------------------------------ Helpers ------------------------------------
+def load_seed_file(uploaded_file) -> str:
+    raw = uploaded_file.getvalue()
+    name = uploaded_file.name.lower()
+    if name.endswith(".csv"):
+        try:
+            frame = pd.read_csv(BytesIO(raw), header=None)
+            return "\n".join(frame.iloc[:, 0].dropna().astype(str).tolist())
+        except Exception:
+            return raw.decode("utf-8-sig", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def volume_sort_key(series: pd.Series) -> pd.Series:
+    return pd.to_numeric(
+        series.astype(str).str.replace(",", "", regex=False).str.extract(r"(\d+)")[0],
+        errors="coerce",
+    )
+
+
+def make_excel(frame: pd.DataFrame) -> bytes:
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        frame.to_excel(writer, index=False, sheet_name="Keywords")
+    return buffer.getvalue()
+
+
+# ------------------------------ Sidebar ------------------------------------
+with st.sidebar:
+    st.markdown('<div class="ke-eyebrow">WORKSPACE</div>', unsafe_allow_html=True)
+    st.markdown("## 🔎 Keyword Expander")
+    st.caption("Інструмент для дослідження семантики")
+    st.divider()
+    st.markdown("### Параметри розширення")
+    depth = st.slider("Глибина ітерацій", min_value=1, max_value=5, value=2,
+                      help="Кожна наступна ітерація використовує нові знайдені фрази.")
+    batch_size = st.select_slider("Фраз в одному API-запиті", options=[10, 20, 50], value=10)
+    st.markdown(
+        '<div class="ke-help">Почніть із пакета 10 фраз. Збільшуйте його, коли перевірите роботу API.</div>',
+        unsafe_allow_html=True,
+    )
+    st.divider()
+    st.markdown("### Підключення")
+    st.markdown(
+        '<span class="ke-pill">LOCAL MODE</span> &nbsp; <span class="ke-pill">GOOGLE KEYWORD PLANNER</span>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<p class="ke-help">Облікові дані читаються з локального файлу <code>.env</code>. '
+        'Вони не передаються до цього інтерфейсу та не зберігаються в GitHub.</p>',
+        unsafe_allow_html=True,
+    )
+
+# ------------------------------ Header -------------------------------------
+st.markdown('<div class="ke-eyebrow">SEO RESEARCH WORKSPACE</div>', unsafe_allow_html=True)
+st.title("Розширення семантичного ядра")
+st.markdown(
+    '<p class="ke-subtitle">Знайдіть нові пошукові запити, оцініть попит і підготуйте дані для SEO та Google Ads.</p>',
+    unsafe_allow_html=True,
+)
+st.markdown(
+    '<span class="ke-pill">ІТЕРАЦІЙНИЙ ПОШУК</span> &nbsp;'
+    '<span class="ke-pill">АВТОМАТИЧНЕ ОЧИЩЕННЯ ДУБЛІВ</span> &nbsp;'
+    '<span class="ke-pill">ЕКСПОРТ XLSX / CSV</span>',
+    unsafe_allow_html=True,
+)
+st.write("")
+
+if "keyword_results" not in st.session_state:
+    st.session_state.keyword_results = []
+if "keyword_seeds" not in st.session_state:
+    st.session_state.keyword_seeds = []
+if "keyword_run_info" not in st.session_state:
+    st.session_state.keyword_run_info = {}
+
+# ------------------------------ Input panel --------------------------------
+left, right = st.columns([1.65, 1], gap="large")
+with left:
+    st.markdown('<div class="ke-section">01 · Початкові ключові слова</div>', unsafe_allow_html=True)
+    seed_text = st.text_area(
+        "Додайте базові запити",
+        height=210,
+        placeholder="мотошкола Київ\nнавчання їзди на мотоциклі\nпідготовка до категорії A",
+        label_visibility="collapsed",
+        help="Вставте список рядками, через кому або крапку з комою.",
+    )
+    uploaded = st.file_uploader(
+        "Або імпортуйте список із TXT / CSV",
+        type=["txt", "csv"],
+        help="Для CSV програма читає перший стовпець.",
+    )
+    if uploaded is not None:
+        imported = load_seed_file(uploaded)
+        if imported.strip():
+            seed_text = imported
+            st.caption(f"Імпортовано файл: {uploaded.name}")
+
+with right:
+    st.markdown('<div class="ke-section">02 · Налаштування запуску</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ke-card">', unsafe_allow_html=True)
+    st.markdown("**Поточна конфігурація**")
+    st.markdown(f'<div class="ke-stat-label">ГЛИБИНА</div><div class="ke-stat-value">{depth} рівні</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="ke-stat-label" style="margin-top:16px">РОЗМІР ПАКЕТА</div><div class="ke-stat-value">{batch_size} фраз</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="ke-stat-note">Нові знайдені фрази автоматично переходять у наступну ітерацію. Повтори відсіюються.</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown("</div>", unsafe_allow_html=True)
+    st.write("")
+    start_clicked = st.button("🚀  Запустити розширення", type="primary", use_container_width=True)
+    clear_clicked = st.button("Очистити результати", use_container_width=True)
+
+if clear_clicked:
+    st.session_state.keyword_results = []
+    st.session_state.keyword_seeds = []
+    st.session_state.keyword_run_info = {}
+    st.rerun()
+
+# ------------------------------ Run ----------------------------------------
+if start_clicked:
     seeds = clean_phrases(seed_text)
     if not seeds:
-        st.warning("Додайте хоча б одну початкову фразу.")
+        st.warning("Спочатку введіть або імпортуйте хоча б одну фразу.")
     else:
         progress_bar = st.progress(0)
         status = st.empty()
 
         def update_progress(level: int, calls: int, found: int) -> None:
             progress_bar.progress(min(level / depth, 1.0))
-            status.caption(
-                f"Ітерація {level}/{depth} · API-запитів: {calls} · Знайдено нових фраз: {found}"
+            status.markdown(
+                f"**Обробка: ітерація {level} із {depth}**  ·  API-запитів: {calls}  ·  Нових фраз: {found}"
             )
 
         try:
-            with st.spinner("Отримую ідеї з Google Keyword Planner..."):
+            with st.spinner("Звертаюся до Google Keyword Planner..."):
                 rows = expand_keywords(seeds, depth, batch_size, update_progress)
-
+            st.session_state.keyword_results = rows
+            st.session_state.keyword_seeds = seeds
+            st.session_state.keyword_run_info = {
+                "depth": depth,
+                "batch_size": batch_size,
+                "seed_count": len(seeds),
+            }
             progress_bar.progress(1.0)
-            status.success(f"Готово. Початкових фраз: {len(seeds)}. Нових знайдено: {len(rows)}.")
-
-            if rows:
-                df = pd.DataFrame(rows)
-                # Google may return volume ranges such as "1,000-10,000".
-                # Sort by the first numeric value without losing the original display value.
-                sort_values = pd.to_numeric(
-                    df["Середній пошук/міс."].astype(str).str.replace(",", "", regex=False).str.extract(r"(\\d+)")[0],
-                    errors="coerce",
-                )
-                df = df.assign(_sort_volume=sort_values).sort_values(
-                    by="_sort_volume", ascending=False, na_position="last"
-                ).drop(columns=["_sort_volume"])
-                st.dataframe(df, use_container_width=True, hide_index=True)
-
-                csv_data = df.to_csv(index=False).encode("utf-8-sig")
-                excel_buffer = BytesIO()
-                with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
-                    df.to_excel(writer, index=False, sheet_name="Keywords")
-
-                left, right = st.columns(2)
-                with left:
-                    st.download_button(
-                        "Завантажити CSV",
-                        data=csv_data,
-                        file_name="keyword-expander.csv",
-                        mime="text/csv",
-                    )
-                with right:
-                    st.download_button(
-                        "Завантажити Excel",
-                        data=excel_buffer.getvalue(),
-                        file_name="keyword-expander.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-            else:
-                st.info("Нових ключових слів не знайдено. Спробуйте інші початкові фрази.")
+            status.success(f"Готово! Знайдено {len(rows)} нових ключових фраз.")
         except KeywordPlannerError as exc:
             st.error(str(exc))
         except Exception as exc:
-            st.error(f"Непередбачена помилка: {exc}")
+            st.error(f"Неочікувана помилка: {exc}")
 
-st.divider()
-st.caption(
-    "Потрібні OAuth-дані Google Ads API та доступ Explorer або вище. "
-    "Секрети зберігаються локально у .env і не завантажуються в GitHub."
+# ------------------------------ Results ------------------------------------
+rows = st.session_state.keyword_results
+if rows:
+    st.divider()
+    st.markdown('<div class="ke-section">03 · Результати дослідження</div>', unsafe_allow_html=True)
+    df = pd.DataFrame(rows)
+    total = len(df)
+    volume = volume_sort_key(df["Середній пошук/міс."]).fillna(0).sum() if "Середній пошук/міс." in df else 0
+    avg_volume = int(volume / total) if total else 0
+    competition_count = df["Конкуренція"].notna().sum() if "Конкуренція" in df else 0
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Нових фраз", f"{total:,}".replace(",", " "))
+    c2.metric("Початкових фраз", len(st.session_state.keyword_seeds))
+    c3.metric("Середній обсяг пошуку*", f"{avg_volume:,}".replace(",", " "))
+    c4.metric("Є дані конкуренції", f"{competition_count}/{total}")
+    st.caption("* Орієнтовне середнє за числовим значенням, яке повернув Keyword Planner.")
+
+    filter1, filter2 = st.columns([1.6, 1])
+    with filter1:
+        search_term = st.text_input("Пошук у результатах", placeholder="Введіть частину ключової фрази...")
+    with filter2:
+        competition_options = ["Усі"] + sorted(
+            [str(v) for v in df["Конкуренція"].dropna().unique()]
+        ) if "Конкуренція" in df else ["Усі"]
+        selected_competition = st.selectbox("Конкуренція", competition_options)
+
+    filtered = df.copy()
+    if search_term.strip():
+        filtered = filtered[filtered["Ключове слово"].str.contains(search_term.strip(), case=False, na=False)]
+    if selected_competition != "Усі" and "Конкуренція" in filtered:
+        filtered = filtered[filtered["Конкуренція"].astype(str) == selected_competition]
+
+    if "Середній пошук/міс." in filtered:
+        filtered = filtered.assign(_sort=volume_sort_key(filtered["Середній пошук/міс."]))
+        filtered = filtered.sort_values("_sort", ascending=False, na_position="last").drop(columns="_sort")
+
+    st.caption(f"Показано {len(filtered)} із {total} фраз")
+    st.dataframe(filtered, use_container_width=True, hide_index=True, height=470)
+
+    csv_data = filtered.to_csv(index=False).encode("utf-8-sig")
+    xlsx_data = make_excel(filtered)
+    d1, d2, _ = st.columns([1, 1, 2])
+    with d1:
+        st.download_button(
+            "⬇ Завантажити CSV", data=csv_data, file_name="keyword-expander.csv",
+            mime="text/csv", use_container_width=True,
+        )
+    with d2:
+        st.download_button(
+            "⬇ Завантажити Excel", data=xlsx_data, file_name="keyword-expander.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+else:
+    st.markdown(
+        """
+        <div class="ke-card" style="text-align:center;padding:34px 20px;margin-top:10px">
+          <div style="font-size:2rem;margin-bottom:8px">⌕</div>
+          <div style="font-family:Manrope;font-size:1.12rem;font-weight:800;color:#edf3ff">Тут з’являться результати</div>
+          <div class="ke-help" style="max-width:540px;margin:8px auto 0">
+            Додайте початкові запити, оберіть глибину розширення та натисніть «Запустити розширення».
+            Знайдені фрази можна буде відфільтрувати й експортувати.
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+st.markdown(
+    '<div style="text-align:center;color:#71839f;font-size:.74rem;margin-top:38px">'
+    'KEYWORD EXPANDER · Локальний SEO-інструмент · Ваші API-ключі залишаються на цьому комп’ютері'
+    '</div>',
+    unsafe_allow_html=True,
 )
