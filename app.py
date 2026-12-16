@@ -49,11 +49,15 @@ if st.button("Розширити семантику", type="primary", disabled=n
 
             if rows:
                 df = pd.DataFrame(rows)
-                df = df.sort_values(
-                    by="Середній пошук/міс.",
-                    ascending=False,
-                    na_position="last",
+                # Google may return volume ranges such as "1,000-10,000".
+                # Sort by the first numeric value without losing the original display value.
+                sort_values = pd.to_numeric(
+                    df["Середній пошук/міс."].astype(str).str.replace(",", "", regex=False).str.extract(r"(\\d+)")[0],
+                    errors="coerce",
                 )
+                df = df.assign(_sort_volume=sort_values).sort_values(
+                    by="_sort_volume", ascending=False, na_position="last"
+                ).drop(columns=["_sort_volume"])
                 st.dataframe(df, use_container_width=True, hide_index=True)
 
                 csv_data = df.to_csv(index=False).encode("utf-8-sig")
