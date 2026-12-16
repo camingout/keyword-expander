@@ -301,7 +301,7 @@ with right:
                 is_last_restored = archive_item["id"] == st.session_state.get("last_restored_archive_id")
                 entry_key = "archive_entry_restored" if is_last_restored else f"archive_entry_{archive_item['id']}"
                 with st.container(key=entry_key):
-                    with st.expander(("✓  " if is_last_restored else "") + row_label, expanded=is_last_restored):
+                    with st.expander(("✓  " if is_last_restored else "") + row_label, expanded=False):
                         st.caption(created_label)
                         if len(seeds) > 1:
                             st.write("Початкові фрази: " + ", ".join(seeds))
