@@ -9,5 +9,6 @@ token.json
 *.db
 *.sqlite3
 exports/
+bin/
 .streamlit/secrets.toml
 .DS_Store
