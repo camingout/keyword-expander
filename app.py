@@ -278,7 +278,7 @@ with right:
     st.caption(f"Збережено досліджень: {len(archive_runs)}")
     if st.session_state.get("archive_notice"):
         st.success(st.session_state.pop("archive_notice"))
-    with st.container(height=620, border=True):
+    with st.container(height=320, border=True):
         if not archive_runs:
             st.markdown(
                 '<div class="ke-help">Архів поки порожній. '
