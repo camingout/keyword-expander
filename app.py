@@ -98,7 +98,7 @@ def restore_archive_run(run_id: int) -> None:
         st.session_state["archive_notice"] = "Запис архіву не знайдено. Оновіть список."
         return
     settings = saved.get("settings", {})
-    st.session_state["seed_text_input"] = "\\n".join(saved.get("seeds", []))
+    st.session_state["seed_text_input"] = "\n".join(saved.get("seeds", []))
     st.session_state["depth"] = int(settings.get("depth", 2))
     st.session_state["batch_size"] = int(settings.get("batch_size", 10))
     if settings.get("language_label"):
