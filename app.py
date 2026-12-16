@@ -1,32 +1,90 @@
+from io import BytesIO
+
+import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
+
+from keyword_expander.expansion import clean_phrases, expand_keywords
+from keyword_expander.mcp_client import KeywordPlannerError
 
 load_dotenv()
 
 st.set_page_config(page_title="Keyword Expander", page_icon="🔎", layout="wide")
 st.title("Keyword Expander")
-st.caption("Локальний інструмент для розширення семантичного ядра через Google Ads API.")
+st.caption("Локальне розширення семантичного ядра на реальних даних Google Keyword Planner.")
+
+with st.sidebar:
+    st.subheader("Параметри")
+    depth = st.slider("Глибина розширення", min_value=1, max_value=5, value=2)
+    batch_size = st.selectbox("Фраз у одному запиті", [10, 20, 50], index=0)
+    st.caption("Для обережного старту рекомендовано залишити 10 фраз у пакеті.")
 
 st.subheader("Початкові ключові слова")
 seed_text = st.text_area(
-    "Введіть фрази — кожну з нового рядка",
-    height=180,
+    "Вставте фрази — кожну з нового рядка",
+    height=190,
     placeholder="мотошкола Київ\nнавчання їзди на мотоциклі\nпідготовка до категорії A",
 )
 
-left, right = st.columns(2)
-with left:
-    depth = st.number_input("Глибина розширення", min_value=1, max_value=5, value=1)
-with right:
-    batch_size = st.selectbox("Розмір пакета запитів", [10, 20, 50], index=0)
-
-if st.button("Підготувати розширення", type="primary"):
-    seeds = [line.strip() for line in seed_text.splitlines() if line.strip()]
+if st.button("Розширити семантику", type="primary", disabled=not seed_text.strip()):
+    seeds = clean_phrases(seed_text)
     if not seeds:
         st.warning("Додайте хоча б одну початкову фразу.")
     else:
-        st.info(f"Отримано початкових фраз: {len(seeds)}. Глибина: {depth}. Пакет: {batch_size}.")
-        st.warning("Інтеграцію з Google Ads API ще не підключено. Наступним кроком налаштуємо авторизацію та отримання ідей Keyword Planner.")
+        progress_bar = st.progress(0)
+        status = st.empty()
+
+        def update_progress(level: int, calls: int, found: int) -> None:
+            progress_bar.progress(min(level / depth, 1.0))
+            status.caption(
+                f"Ітерація {level}/{depth} · API-запитів: {calls} · Знайдено нових фраз: {found}"
+            )
+
+        try:
+            with st.spinner("Отримую ідеї з Google Keyword Planner..."):
+                rows = expand_keywords(seeds, depth, batch_size, update_progress)
+
+            progress_bar.progress(1.0)
+            status.success(f"Готово. Початкових фраз: {len(seeds)}. Нових знайдено: {len(rows)}.")
+
+            if rows:
+                df = pd.DataFrame(rows)
+                df = df.sort_values(
+                    by="Середній пошук/міс.",
+                    ascending=False,
+                    na_position="last",
+                )
+                st.dataframe(df, use_container_width=True, hide_index=True)
+
+                csv_data = df.to_csv(index=False).encode("utf-8-sig")
+                excel_buffer = BytesIO()
+                with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
+                    df.to_excel(writer, index=False, sheet_name="Keywords")
+
+                left, right = st.columns(2)
+                with left:
+                    st.download_button(
+                        "Завантажити CSV",
+                        data=csv_data,
+                        file_name="keyword-expander.csv",
+                        mime="text/csv",
+                    )
+                with right:
+                    st.download_button(
+                        "Завантажити Excel",
+                        data=excel_buffer.getvalue(),
+                        file_name="keyword-expander.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+            else:
+                st.info("Нових ключових слів не знайдено. Спробуйте інші початкові фрази.")
+        except KeywordPlannerError as exc:
+            st.error(str(exc))
+        except Exception as exc:
+            st.error(f"Непередбачена помилка: {exc}")
 
 st.divider()
-st.caption("MVP працює локально на вашому комп’ютері. Облікові дані зберігаються у файлі .env.")
+st.caption(
+    "Потрібні OAuth-дані Google Ads API та доступ Explorer або вище. "
+    "Секрети зберігаються локально у .env і не завантажуються в GitHub."
+)
