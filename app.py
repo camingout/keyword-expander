@@ -439,6 +439,7 @@ if rows:
         ]
     if selected_level != "Усі" and "Рівень" in filtered_raw:
         filtered_raw = filtered_raw[filtered_raw["Рівень"].astype(str) == selected_level]
+    intent_summary = filtered_raw["Намір"].value_counts() if "Намір" in filtered_raw else pd.Series(dtype=int)
     if selected_intent != "Усі" and "Намір" in filtered_raw:
         filtered_raw = filtered_raw[filtered_raw["Намір"] == selected_intent]
 
@@ -524,6 +525,29 @@ if rows:
         st.caption("Показано середній сумарний обсяг місячних пошуків за календарним місяцем лише для поточної відфільтрованої вибірки. Це оцінки Keyword Planner, а не кількість унікальних користувачів.")
     else:
         st.info("Для поточної вибірки Google Ads API не повернув помісячну історію. Спробуйте змінити фільтри або перевірте include_monthly_volumes.")
+
+    # -------------------------- Search intent ----------------------------
+    st.markdown('<div class="ke-section" style="margin-top:1.7rem">05 · Пошукові наміри</div>', unsafe_allow_html=True)
+    intent_names = ["Інформаційний", "Навігаційний", "Комерційний", "Транзакційний", "Не визначено"]
+    intent_columns = st.columns(5)
+    for intent_column, intent_name in zip(intent_columns, intent_names):
+        intent_column.metric(intent_name, int(intent_summary.get(intent_name, 0)))
+    intent_chart_df = pd.DataFrame({
+        "Намір": intent_names,
+        "Кількість фраз": [int(intent_summary.get(name, 0)) for name in intent_names],
+    })
+    intent_chart = (
+        alt.Chart(intent_chart_df)
+        .mark_bar(cornerRadiusEnd=5)
+        .encode(
+            y=alt.Y("Намір:N", sort=intent_names, title=None),
+            x=alt.X("Кількість фраз:Q", title="Кількість ключових фраз"),
+            tooltip=["Намір:N", alt.Tooltip("Кількість фраз:Q", format=",")],
+        )
+        .properties(height=175)
+    )
+    st.altair_chart(intent_chart, use_container_width=True)
+    st.caption("Класифікація визначається локальними мовними правилами. «Не визначено» означає, що в запиті не знайдено однозначних маркерів наміру.")
 
     if "Середній пошук/міс." in df:
         df = df.assign(_sort=volume_sort_key(df["Середній пошук/міс."]))
