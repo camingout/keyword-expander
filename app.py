@@ -211,7 +211,8 @@ rows = st.session_state.keyword_results
 if rows:
     st.divider()
     st.markdown('<div class="ke-section">03 · Результати дослідження</div>', unsafe_allow_html=True)
-    df = pd.DataFrame(rows)
+    raw_df = pd.DataFrame(rows)
+    df = raw_df.drop(columns=["_monthly_search_volumes"], errors="ignore")
     total = len(df)
     volume = volume_sort_key(df["Середній пошук/міс."]).fillna(0).sum() if "Середній пошук/міс." in df else 0
     avg_volume = int(volume / total) if total else 0
@@ -223,6 +224,57 @@ if rows:
     c3.metric("Середній обсяг пошуку*", f"{avg_volume:,}".replace(",", " "))
     c4.metric("Є дані конкуренції", f"{competition_count}/{total}")
     st.caption("* Орієнтовне середнє за числовим значенням, яке повернув Keyword Planner.")
+
+    # -------------------------- Seasonality -------------------------------
+    st.markdown('<div class="ke-section" style="margin-top:1.5rem">04 · Сезонність попиту</div>', unsafe_allow_html=True)
+    month_names = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер",
+                   "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"]
+    month_lookup = {
+        "JANUARY": 1, "FEBRUARY": 2, "MARCH": 3, "APRIL": 4,
+        "MAY": 5, "JUNE": 6, "JULY": 7, "AUGUST": 8,
+        "SEPTEMBER": 9, "OCTOBER": 10, "NOVEMBER": 11, "DECEMBER": 12,
+    }
+    year_month_totals = {}
+    for result_row in rows:
+        volumes = result_row.get("_monthly_search_volumes") or []
+        if isinstance(volumes, dict):
+            volumes = volumes.get("monthlySearchVolumes", volumes.get("monthly_search_volumes", []))
+        for point in volumes if isinstance(volumes, list) else []:
+            if not isinstance(point, dict):
+                continue
+            year = point.get("year")
+            month_value = point.get("month")
+            month = month_lookup.get(str(month_value).upper(), month_value)
+            searches = point.get("monthlySearches", point.get("monthly_searches"))
+            try:
+                year, month, searches = int(year), int(month), int(searches or 0)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= month <= 12:
+                year_month_totals[(year, month)] = year_month_totals.get((year, month), 0) + searches
+
+    if year_month_totals:
+        month_averages = {}
+        for month in range(1, 13):
+            values = [value for (year, m), value in year_month_totals.items() if m == month]
+            if values:
+                month_averages[month] = sum(values) / len(values)
+        seasonality_df = pd.DataFrame([
+            {"Місяць": month_names[month - 1], "Середній пошук": round(month_averages.get(month, 0))}
+            for month in range(1, 13)
+        ])
+        peak_month = max(month_averages, key=month_averages.get)
+        low_month = min(month_averages, key=month_averages.get)
+        peak_value = month_averages[peak_month]
+        low_value = month_averages[low_month]
+        s1, s2, s3 = st.columns(3)
+        s1.metric("Пік попиту", month_names[peak_month - 1], f"{round(peak_value):,} пошуків/міс.".replace(",", " "))
+        s2.metric("Найнижчий попит", month_names[low_month - 1], f"{round(low_value):,} пошуків/міс.".replace(",", " "))
+        s3.metric("Місяців із даними", f"{len(month_averages)}/12")
+        st.bar_chart(seasonality_df.set_index("Місяць"), y="Середній пошук", use_container_width=True)
+        st.caption("Показано середній сумарний обсяг місячних пошуків за календарним місяцем для отриманих ключових фраз. Це оцінки Keyword Planner, а не кількість унікальних користувачів.")
+    else:
+        st.info("Google Ads API не повернув помісячну історію для цих результатів. Перевірте, чи увімкнено include_monthly_volumes у запиті.")
 
     filter1, filter2 = st.columns([1.6, 1])
     with filter1:
