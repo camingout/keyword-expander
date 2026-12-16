@@ -211,19 +211,51 @@ rows = st.session_state.keyword_results
 if rows:
     st.divider()
     st.markdown('<div class="ke-section">03 · Результати дослідження</div>', unsafe_allow_html=True)
+
+    # Keep the hidden monthly history attached to each keyword while filtering.
     raw_df = pd.DataFrame(rows)
-    df = raw_df.drop(columns=["_monthly_search_volumes"], errors="ignore")
+    total_all = len(raw_df)
+    filter1, filter2, filter3 = st.columns([1.6, 1, 0.8])
+    with filter1:
+        search_term = st.text_input("Пошук у результатах", placeholder="Введіть частину ключової фрази...")
+    with filter2:
+        competition_options = ["Усі"] + sorted(
+            [str(v) for v in raw_df["Конкуренція"].dropna().unique()]
+        ) if "Конкуренція" in raw_df else ["Усі"]
+        selected_competition = st.selectbox("Конкуренція", competition_options)
+    with filter3:
+        level_options = ["Усі"] + sorted(
+            [str(v) for v in raw_df["Рівень"].dropna().unique()],
+            key=lambda value: int(value) if value.isdigit() else value,
+        ) if "Рівень" in raw_df else ["Усі"]
+        selected_level = st.selectbox("Рівень", level_options)
+
+    filtered_raw = raw_df.copy()
+    if search_term.strip() and "Ключове слово" in filtered_raw:
+        filtered_raw = filtered_raw[
+            filtered_raw["Ключове слово"].astype(str).str.contains(
+                search_term.strip(), case=False, na=False, regex=False
+            )
+        ]
+    if selected_competition != "Усі" and "Конкуренція" in filtered_raw:
+        filtered_raw = filtered_raw[
+            filtered_raw["Конкуренція"].astype(str) == selected_competition
+        ]
+    if selected_level != "Усі" and "Рівень" in filtered_raw:
+        filtered_raw = filtered_raw[filtered_raw["Рівень"].astype(str) == selected_level]
+
+    df = filtered_raw.drop(columns=["_monthly_search_volumes"], errors="ignore")
     total = len(df)
     volume = volume_sort_key(df["Середній пошук/міс."]).fillna(0).sum() if "Середній пошук/міс." in df else 0
     avg_volume = int(volume / total) if total else 0
     competition_count = df["Конкуренція"].notna().sum() if "Конкуренція" in df else 0
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Нових фраз", f"{total:,}".replace(",", " "))
+    c1.metric("Фраз у вибірці", f"{total:,}".replace(",", " "))
     c2.metric("Початкових фраз", len(st.session_state.keyword_seeds))
     c3.metric("Середній обсяг пошуку*", f"{avg_volume:,}".replace(",", " "))
     c4.metric("Є дані конкуренції", f"{competition_count}/{total}")
-    st.caption("* Орієнтовне середнє за числовим значенням, яке повернув Keyword Planner.")
+    st.caption(f"Відфільтровано {total} із {total_all} знайдених фраз. *Середнє значення частотності серед фраз у поточній вибірці.")
 
     # -------------------------- Seasonality -------------------------------
     st.markdown('<div class="ke-section" style="margin-top:1.5rem">04 · Сезонність попиту</div>', unsafe_allow_html=True)
@@ -235,7 +267,8 @@ if rows:
         "SEPTEMBER": 9, "OCTOBER": 10, "NOVEMBER": 11, "DECEMBER": 12,
     }
     year_month_totals = {}
-    for result_row in rows:
+    months_seen = set()
+    for _, result_row in filtered_raw.iterrows():
         volumes = result_row.get("_monthly_search_volumes") or []
         if isinstance(volumes, dict):
             volumes = volumes.get("monthlySearchVolumes", volumes.get("monthly_search_volumes", []))
@@ -251,6 +284,7 @@ if rows:
             except (TypeError, ValueError):
                 continue
             if 1 <= month <= 12:
+                months_seen.add(month)
                 year_month_totals[(year, month)] = year_month_totals.get((year, month), 0) + searches
 
     if year_month_totals:
@@ -259,8 +293,12 @@ if rows:
             values = [value for (year, m), value in year_month_totals.items() if m == month]
             if values:
                 month_averages[month] = sum(values) / len(values)
+
+        # Always render the calendar in Jan-Dec order. Missing months stay visible as gaps/zeros,
+        # but are excluded from peak/low calculations and clearly reported as unavailable.
         seasonality_df = pd.DataFrame([
-            {"Місяць": month_names[month - 1], "Середній пошук": round(month_averages.get(month, 0))}
+            {"Місяць": month_names[month - 1],
+             "Середній пошук": round(month_averages[month]) if month in month_averages else 0}
             for month in range(1, 13)
         ])
         peak_month = max(month_averages, key=month_averages.get)
@@ -272,34 +310,22 @@ if rows:
         s2.metric("Найнижчий попит", month_names[low_month - 1], f"{round(low_value):,} пошуків/міс.".replace(",", " "))
         s3.metric("Місяців із даними", f"{len(month_averages)}/12")
         st.bar_chart(seasonality_df.set_index("Місяць"), y="Середній пошук", use_container_width=True)
-        st.caption("Показано середній сумарний обсяг місячних пошуків за календарним місяцем для отриманих ключових фраз. Це оцінки Keyword Planner, а не кількість унікальних користувачів.")
+        missing_months = [month_names[m - 1] for m in range(1, 13) if m not in months_seen]
+        if missing_months:
+            st.caption("Немає помісячних даних для: " + ", ".join(missing_months) + ". Нулі на графіку означають відсутність даних, а не підтверджену відсутність пошуків.")
+        st.caption("Показано середній сумарний обсяг місячних пошуків за календарним місяцем лише для поточної відфільтрованої вибірки. Це оцінки Keyword Planner, а не кількість унікальних користувачів.")
     else:
-        st.info("Google Ads API не повернув помісячну історію для цих результатів. Перевірте, чи увімкнено include_monthly_volumes у запиті.")
+        st.info("Для поточної вибірки Google Ads API не повернув помісячну історію. Спробуйте змінити фільтри або перевірте include_monthly_volumes.")
 
-    filter1, filter2 = st.columns([1.6, 1])
-    with filter1:
-        search_term = st.text_input("Пошук у результатах", placeholder="Введіть частину ключової фрази...")
-    with filter2:
-        competition_options = ["Усі"] + sorted(
-            [str(v) for v in df["Конкуренція"].dropna().unique()]
-        ) if "Конкуренція" in df else ["Усі"]
-        selected_competition = st.selectbox("Конкуренція", competition_options)
+    if "Середній пошук/міс." in df:
+        df = df.assign(_sort=volume_sort_key(df["Середній пошук/міс."]))
+        df = df.sort_values("_sort", ascending=False, na_position="last").drop(columns="_sort")
 
-    filtered = df.copy()
-    if search_term.strip():
-        filtered = filtered[filtered["Ключове слово"].str.contains(search_term.strip(), case=False, na=False)]
-    if selected_competition != "Усі" and "Конкуренція" in filtered:
-        filtered = filtered[filtered["Конкуренція"].astype(str) == selected_competition]
+    st.caption(f"Показано {len(df)} із {total_all} фраз")
+    st.dataframe(df, use_container_width=True, hide_index=True, height=470)
 
-    if "Середній пошук/міс." in filtered:
-        filtered = filtered.assign(_sort=volume_sort_key(filtered["Середній пошук/міс."]))
-        filtered = filtered.sort_values("_sort", ascending=False, na_position="last").drop(columns="_sort")
-
-    st.caption(f"Показано {len(filtered)} із {total} фраз")
-    st.dataframe(filtered, use_container_width=True, hide_index=True, height=470)
-
-    csv_data = filtered.to_csv(index=False).encode("utf-8-sig")
-    xlsx_data = make_excel(filtered)
+    csv_data = df.to_csv(index=False).encode("utf-8-sig")
+    xlsx_data = make_excel(df)
     d1, d2, _ = st.columns([1, 1, 2])
     with d1:
         st.download_button(
