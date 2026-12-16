@@ -584,7 +584,7 @@ if rows:
         max_clusters = min(15, len(raw_df) - 1)
         default_clusters = min(8, max_clusters)
         cluster_count = st.slider(
-            "Максимальна кількість груп",
+            "Кількість груп",
             min_value=2,
             max_value=max_clusters,
             value=default_clusters,
