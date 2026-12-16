@@ -52,6 +52,8 @@ st.markdown(
       .stButton > button[kind="secondary"], .stDownloadButton > button { background:#17243d; border:1px solid #344765; color:#e7edff; }
       [data-testid="stMetric"] { background:#111c31; border:1px solid #263652; padding:14px 16px; border-radius:14px; }
       [data-testid="stDataFrame"] { border:1px solid #283954; border-radius:12px; overflow:hidden; }
+      .st-key-archive_entry_restored [data-testid="stExpander"] { border:1px solid #8b9cff !important; background:rgba(102,121,245,.13); border-radius:12px; }
+      .st-key-archive_entry_restored [data-testid="stExpander"] summary { color:#cbd3ff; }
       hr { border-color:#263650; }
       .ke-help { color:#8fa2bd; font-size:.82rem; line-height:1.55; }
       @media (max-width: 700px) { h1 {font-size:1.8rem !important;} .block-container {padding:1rem;} }
@@ -113,9 +115,9 @@ def restore_archive_run(run_id: int) -> None:
         "api_calls": saved.get("api_calls", 0),
         "archive_id": saved["id"],
     }
+    st.session_state["last_restored_archive_id"] = run_id
     st.session_state["archive_notice"] = (
-        f"Відновлено дослідження «{saved['title']}». "
-        "Нових звернень до Google Ads API не було."
+        f"Відновлено «{saved['title']}». Нових звернень до Google Ads API не було."
     )
 
 
@@ -296,7 +298,10 @@ with right:
                 seeds = archive_item.get("seeds", [])
                 primary_seed = seeds[0] if seeds else archive_item.get("title", "Дослідження")
                 row_label = f"{created_time}  ·  {primary_seed}"
-                with st.expander(row_label, expanded=False):
+                is_last_restored = archive_item["id"] == st.session_state.get("last_restored_archive_id")
+                entry_key = "archive_entry_restored" if is_last_restored else f"archive_entry_{archive_item['id']}"
+                with st.container(key=entry_key):
+                    with st.expander(("✓  " if is_last_restored else "") + row_label, expanded=is_last_restored):
                     st.caption(created_label)
                     if len(seeds) > 1:
                         st.write("Початкові фрази: " + ", ".join(seeds))
@@ -323,8 +328,8 @@ with right:
                             args=(archive_item["id"],),
                         )
 
-if st.session_state.get("archive_notice"):
-    st.toast(st.session_state.pop("archive_notice"), icon="✅")
+    if st.session_state.get("archive_notice"):
+        st.info(st.session_state.pop("archive_notice"), icon="✅")
 
 if clear_clicked:
     st.session_state.keyword_results = []
