@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from keyword_expander.expansion import clean_phrases, expand_keywords
 from keyword_expander.mcp_client import KeywordPlannerError
 from keyword_expander.storage import delete_run, get_run, init_storage, list_runs, save_run
+from keyword_expander.search_intent import classify_intent, negative_reason
 
 load_dotenv()
 
@@ -404,8 +405,10 @@ if rows:
 
     # Keep the hidden monthly history attached to each keyword while filtering.
     raw_df = pd.DataFrame(rows)
+    if "Ключове слово" in raw_df:
+        raw_df["Намір"] = raw_df["Ключове слово"].apply(classify_intent)
     total_all = len(raw_df)
-    filter1, filter2, filter3 = st.columns([1.6, 1, 0.8])
+    filter1, filter2, filter3, filter4 = st.columns([1.5, 1, 0.8, 1.1])
     with filter1:
         search_term = st.text_input("Пошук у результатах", placeholder="Введіть частину ключової фрази...")
     with filter2:
@@ -419,6 +422,9 @@ if rows:
             key=lambda value: int(value) if value.isdigit() else value,
         ) if "Рівень" in raw_df else ["Усі"]
         selected_level = st.selectbox("Рівень", level_options)
+    with filter4:
+        intent_options = ["Усі", "Інформаційний", "Навігаційний", "Комерційний", "Транзакційний", "Не визначено"]
+        selected_intent = st.selectbox("Пошуковий намір", intent_options)
 
     filtered_raw = raw_df.copy()
     if search_term.strip() and "Ключове слово" in filtered_raw:
@@ -433,6 +439,8 @@ if rows:
         ]
     if selected_level != "Усі" and "Рівень" in filtered_raw:
         filtered_raw = filtered_raw[filtered_raw["Рівень"].astype(str) == selected_level]
+    if selected_intent != "Усі" and "Намір" in filtered_raw:
+        filtered_raw = filtered_raw[filtered_raw["Намір"] == selected_intent]
 
     df = filtered_raw.drop(columns=["_monthly_search_volumes"], errors="ignore")
     total = len(df)
@@ -538,6 +546,59 @@ if rows:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
         )
+
+    # ------------------------ Negative keywords ---------------------------
+    st.markdown('<div class="ke-section" style="margin-top:1.7rem">06 · Мінус-слова</div>', unsafe_allow_html=True)
+    negative_rows = []
+    for _, candidate_row in filtered_raw.iterrows():
+        phrase = str(candidate_row.get("Ключове слово", "")).strip()
+        reason = negative_reason(phrase)
+        if reason:
+            negative_rows.append({"Ключова фраза": phrase, "Можлива причина": reason})
+    negative_candidates = pd.DataFrame(negative_rows).drop_duplicates(subset=["Ключова фраза"]) if negative_rows else pd.DataFrame(columns=["Ключова фраза", "Можлива причина"])
+
+    if negative_candidates.empty:
+        st.info("За поточними фільтрами явних кандидатів у мінус-слова не знайдено. Можна додати власні нижче.")
+        candidate_phrases = []
+    else:
+        st.caption("Автоматично знайдені потенційно нерелевантні фрази. Перевірте їх перед додаванням.")
+        st.dataframe(negative_candidates, use_container_width=True, hide_index=True, height=min(220, 38 + 35 * len(negative_candidates)))
+        candidate_phrases = negative_candidates["Ключова фраза"].tolist()
+
+    selected_negative = st.multiselect(
+        "Оберіть фрази, які потрібно додати до мінус-слів",
+        options=candidate_phrases,
+        placeholder="Оберіть одну або кілька фраз...",
+    )
+    custom_negative_text = st.text_area(
+        "Власні мінус-слова або фрази",
+        placeholder="Наприклад: вакансії\nремонт мотоциклів",
+        height=90,
+        key="custom_negative_keywords",
+        help="Вводьте по одному слову або фразі в рядку.",
+    )
+    negative_export = list(dict.fromkeys(
+        [*selected_negative, *clean_phrases(custom_negative_text)]
+    ))
+    if negative_export:
+        st.caption(f"Підготовлено мінус-слів: {len(negative_export)}")
+        negative_txt = "\n".join(negative_export)
+        negative_csv = pd.DataFrame({"Мінус-слово": negative_export}).to_csv(index=False).encode("utf-8-sig")
+        n1, n2, _ = st.columns([1, 1, 2])
+        with n1:
+            st.download_button(
+                "⬇ Завантажити TXT", data=negative_txt.encode("utf-8"),
+                file_name="negative-keywords.txt", mime="text/plain",
+                use_container_width=True,
+            )
+        with n2:
+            st.download_button(
+                "⬇ Завантажити CSV", data=negative_csv,
+                file_name="negative-keywords.csv", mime="text/csv",
+                use_container_width=True,
+            )
+    st.caption("Підказки формуються за правилами, а не за даними Google Ads. Перевіряйте релевантність: мінус-слово може бути корисним для іншого типу бізнесу.")
+
 else:
     st.markdown(
         """
