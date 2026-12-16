@@ -15,6 +15,7 @@ from keyword_expander.mcp_client import KeywordPlannerError
 from keyword_expander.storage import delete_run, get_run, init_storage, list_runs, save_run
 from keyword_expander.search_intent import classify_intent, negative_reason
 from keyword_expander.clustering import cluster_keywords
+from keyword_expander.stanza_clustering import load_pipeline, lemmatize_phrase
 
 load_dotenv()
 
@@ -91,6 +92,12 @@ def make_excel(frame: pd.DataFrame) -> bytes:
     return buffer.getvalue()
 
 
+@st.cache_resource(show_spinner=False)
+def get_stanza_pipeline(language: str):
+    """Cache the local NLP model between Streamlit reruns."""
+    return load_pipeline(language)
+
+
 # ------------------------------ Archive storage ----------------------------
 init_storage()
 
@@ -118,6 +125,7 @@ def restore_archive_run(run_id: int) -> None:
         "archive_id": saved["id"],
     }
     st.session_state["cluster_result"] = None
+    st.session_state["cluster_comparison"] = None
     st.session_state["last_restored_archive_id"] = run_id
     st.session_state["archive_notice"] = (
         f"Відновлено «{saved['title']}». Нових звернень до Google Ads API не було."
@@ -339,6 +347,7 @@ if clear_clicked:
     st.session_state.keyword_seeds = []
     st.session_state.keyword_run_info = {}
     st.session_state["cluster_result"] = None
+    st.session_state["cluster_comparison"] = None
     st.rerun()
 
 # ------------------------------ Run ----------------------------------------
@@ -367,6 +376,7 @@ if start_clicked:
                 )
             st.session_state.keyword_results = rows
             st.session_state["cluster_result"] = None
+            st.session_state["cluster_comparison"] = None
             st.session_state.keyword_seeds = seeds
             run_settings = {
                 "depth": depth,
@@ -620,6 +630,89 @@ if rows:
                 "⬇ Завантажити кластери CSV",
                 data=cluster_csv,
                 file_name="keyword-clusters.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+
+        st.markdown("#### Експеримент: лематизація Stanza")
+        st.caption(
+            "Порівнюємо звичайний TF-IDF із TF-IDF, де перед векторизацією "
+            "словоформи замінюються на леми. Початкові фрази та частотність "
+            "залишаються без змін. Використовується той самий список і та сама кількість груп."
+        )
+        saved_language = st.session_state.get("keyword_run_info", {}).get("language", "uk")
+        default_stanza_language = saved_language if saved_language in {"uk", "ru"} else "uk"
+        stanza_language_labels = {"Українська": "uk", "Російська": "ru"}
+        stanza_default_label = next(
+            label for label, code in stanza_language_labels.items()
+            if code == default_stanza_language
+        )
+        stanza_language_label = st.selectbox(
+            "Мова для морфологічного аналізу",
+            list(stanza_language_labels),
+            index=list(stanza_language_labels).index(stanza_default_label),
+            key="stanza_experiment_language",
+            help="Обирайте мову, якою переважно написані фрази. Для змішаного списку результат може бути менш точним.",
+        )
+        if st.button(
+            "🧪 Порівняти з Stanza",
+            use_container_width=True,
+            key="run_stanza_experiment",
+        ):
+            try:
+                with st.spinner(
+                    "Завантажую локальну мовну модель (під час першого запуску) та кластеризую фрази..."
+                ):
+                    pipeline = get_stanza_pipeline(
+                        stanza_language_labels[stanza_language_label]
+                    )
+                    baseline_result = cluster_keywords(
+                        raw_df, n_clusters=cluster_count
+                    )
+                    stanza_result = cluster_keywords(
+                        raw_df,
+                        n_clusters=cluster_count,
+                        text_transform=lambda phrase: lemmatize_phrase(phrase, pipeline),
+                    )
+                st.session_state["cluster_comparison"] = {
+                    "baseline": baseline_result,
+                    "stanza": stanza_result,
+                    "language": stanza_language_label,
+                    "phrase_count": len(raw_df),
+                    "cluster_count": cluster_count,
+                }
+            except Exception as exc:
+                st.session_state["cluster_comparison"] = None
+                st.error(f"Експеримент Stanza не вдався: {exc}")
+
+        comparison = st.session_state.get("cluster_comparison")
+        if comparison is not None:
+            st.caption(
+                f"Однакові вхідні дані: {comparison['phrase_count']} фраз · "
+                f"{comparison['cluster_count']} груп · мова моделі: {comparison['language']}"
+            )
+            baseline_col, stanza_col = st.columns(2)
+            with baseline_col:
+                st.markdown("**A · Поточний алгоритм**")
+                st.dataframe(
+                    comparison["baseline"],
+                    use_container_width=True,
+                    hide_index=True,
+                    height=420,
+                )
+            with stanza_col:
+                st.markdown("**B · Stanza + лематизація**")
+                st.dataframe(
+                    comparison["stanza"],
+                    use_container_width=True,
+                    hide_index=True,
+                    height=420,
+                )
+            stanza_csv = comparison["stanza"].to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                "⬇ Завантажити результат Stanza CSV",
+                data=stanza_csv,
+                file_name="keyword-clusters-stanza.csv",
                 mime="text/csv",
                 use_container_width=True,
             )
