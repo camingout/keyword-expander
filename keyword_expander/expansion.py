@@ -80,6 +80,8 @@ def expand_keywords(
     depth: int,
     batch_size: int,
     progress=None,
+    language: str = "uk",
+    geo_target_constants: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Expand seed phrases recursively, deduplicate, then return idea metrics."""
     known = {phrase.casefold() for phrase in seeds}
@@ -97,6 +99,8 @@ def expand_keywords(
                     {
                         "seed_keywords": batch,
                         "include_monthly_volumes": True,
+                        "language": language,
+                        "geo_target_constants": geo_target_constants if geo_target_constants is not None else ["UA"],
                         "limit": 100,
                     },
                 )
