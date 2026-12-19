@@ -36,7 +36,7 @@ class KeywordPlannerClient:
     def start(self) -> None:
         if not self.binary_path.is_file():
             raise KeywordPlannerError(
-                "Не знайдено Keyword Planner MCP. Запустіть setup.bat для встановлення."
+                "Не знайдено виконуваний файл Keyword Planner MCP. Перевірте шлях KEYWORD_PLANNER_BINARY та встановлення рушія."
             )
 
         env = os.environ.copy()
