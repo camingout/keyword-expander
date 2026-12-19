@@ -75,3 +75,24 @@ Upstream-проєкт має ліцензію MIT. Його ліцензія т�
 ## Ліцензія
 
 Код цього застосунку — окремий проєкт. Для upstream Keyword Planner MCP діє MIT License; див. оригінальний репозиторій.
+
+
+## Хмарне дослідження через GitHub Actions
+
+У гілці `cloud-adaptation` доступний окремий ручний сценарій хмарного запуску. Він не змінює локальний Windows-застосунок:
+
+1. У GitHub відкрийте **Settings → Secrets and variables → Actions → New repository secret**.
+2. Додайте такі секрети (значення вводяться безпосередньо в GitHub; не додавайте їх у файли репозиторію та не надсилайте в чат):
+   - `GOOGLE_ADS_CLIENT_ID`
+   - `GOOGLE_ADS_CLIENT_SECRET`
+   - `GOOGLE_ADS_REFRESH_TOKEN`
+   - `GOOGLE_ADS_CUSTOMER_ID`
+   - `GOOGLE_ADS_LOGIN_CUSTOMER_ID` — лише якщо доступ до клієнтського акаунта здійснюється через Manager/MCC.
+3. Відкрийте **Actions → Cloud keyword research → Run workflow** та виберіть гілку `cloud-adaptation`.
+4. Введіть seed-фрази (по одній на рядок), мову, геотаргетинг, глибину й розмір пакета.
+5. Після завершення завантажте артефакт `keyword-research-*.zip` зі сторінки запуску workflow. Артефакт містить CSV та XLSX і зберігається 14 днів.
+
+Workflow завантажує Linux x64 MCP binary з останнього релізу upstream-проєкту під час кожного запуску. Секрети передаються лише як environment variables процесу; вони не записуються у вихідні файли чи артефакти. Не друкуйте значення секретів у логах.
+
+**Важливо:** GitHub Actions запускає кожне дослідження в окремому тимчасовому середовищі. Локальний SQLite-архів Streamlit у цьому сценарії не використовується; результатом є завантажуваний артефакт. Сам Streamlit UI залишається локальним Windows-застосунком. Перед першим реальним дослідженням потрібно перевірити доступ Google Ads API та наявність billing-enabled Google Ads account.
+
