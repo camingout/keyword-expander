@@ -1,6 +1,11 @@
 name: Cloud keyword research
 
 on:
+  push:
+    branches:
+      - cloud-adaptation
+    paths:
+      - "research-inputs/**"
   workflow_dispatch:
     inputs:
       seeds:
@@ -91,14 +96,23 @@ jobs:
           GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
           GOOGLE_ADS_LOGIN_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_LOGIN_CUSTOMER_ID }}
           KEYWORD_PLANNER_BINARY: bin/kwp-mcp-go-linux-amd64
-          SEED_TEXT: ${{ inputs.seeds }}
-          RESEARCH_LANGUAGE: ${{ inputs.language }}
-          RESEARCH_GEO_TARGET: ${{ inputs.geo_target }}
-          RESEARCH_DEPTH: ${{ inputs.depth }}
-          RESEARCH_BATCH_SIZE: ${{ inputs.batch_size }}
+          SEED_TEXT: ${{ github.event_name == 'workflow_dispatch' && inputs.seeds || '' }}
+          RESEARCH_LANGUAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.language || '' }}
+          RESEARCH_GEO_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.geo_target || '' }}
+          RESEARCH_DEPTH: ${{ github.event_name == 'workflow_dispatch' && inputs.depth || '' }}
+          RESEARCH_BATCH_SIZE: ${{ github.event_name == 'workflow_dispatch' && inputs.batch_size || '' }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            SEED_TEXT="$(cat research-inputs/seeds.txt)"
+            RESEARCH_LANGUAGE="$(python -c 'import json; print(json.load(open("research-inputs/config.json"))["language"])')"
+            RESEARCH_GEO_TARGET="$(python -c 'import json; print(json.load(open("research-inputs/config.json"))["geo_target"])')"
+            RESEARCH_DEPTH="$(python -c 'import json; print(json.load(open("research-inputs/config.json"))["depth"])')"
+            RESEARCH_BATCH_SIZE="$(python -c 'import json; print(json.load(open("research-inputs/config.json"))["batch_size"])')"
+          fi
+          test -n "$SEED_TEXT"
           printf '%s\n' "$SEED_TEXT" > seeds.txt
           python -m keyword_expander.cli \
             --seed-file seeds.txt \
