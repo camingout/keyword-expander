@@ -1,0 +1,130 @@
+name: Cloud keyword research
+
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: "Seed phrases (one per line)"
+        required: true
+        type: string
+      language:
+        description: "Keyword language code"
+        required: true
+        default: "uk"
+        type: string
+      geo_target:
+        description: "Google Ads country geo target (e.g. UA); leave empty for all locations"
+        required: false
+        default: "UA"
+        type: string
+      depth:
+        description: "Expansion depth (1-5)"
+        required: true
+        default: "2"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
+      batch_size:
+        description: "Seed phrases per API request"
+        required: true
+        default: "10"
+        type: choice
+        options:
+          - "10"
+          - "20"
+          - "50"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyword-research-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Download Linux Keyword Planner MCP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import urllib.request
+          url = "https://api.github.com/repos/ncosentino/google-keyword-planner-mcp/releases/latest"
+          request = urllib.request.Request(url, headers={"User-Agent": "keyword-expander-cloud"})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              release = json.load(response)
+          asset = next((item for item in release["assets"]
+                        if item["name"] == "kwp-mcp-go-linux-amd64"), None)
+          if asset is None:
+              raise SystemExit("Linux x64 MCP binary not found in the latest upstream release")
+          print(asset["browser_download_url"])
+          PY
+          ASSET_URL="$(python - <<'PY'
+          import json
+          import urllib.request
+          request = urllib.request.Request(
+              "https://api.github.com/repos/ncosentino/google-keyword-planner-mcp/releases/latest",
+              headers={"User-Agent": "keyword-expander-cloud"},
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              release = json.load(response)
+          asset = next(item for item in release["assets"] if item["name"] == "kwp-mcp-go-linux-amd64")
+          print(asset["browser_download_url"])
+          PY
+          )"
+          mkdir -p bin
+          curl --fail --location --silent --show-error "$ASSET_URL" -o bin/kwp-mcp-go-linux-amd64
+          chmod 0755 bin/kwp-mcp-go-linux-amd64
+
+      - name: Run keyword expansion
+        env:
+          GOOGLE_ADS_CLIENT_ID: ${{ secrets.GOOGLE_ADS_CLIENT_ID }}
+          GOOGLE_ADS_CLIENT_SECRET: ${{ secrets.GOOGLE_ADS_CLIENT_SECRET }}
+          GOOGLE_ADS_REFRESH_TOKEN: ${{ secrets.GOOGLE_ADS_REFRESH_TOKEN }}
+          GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
+          GOOGLE_ADS_LOGIN_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_LOGIN_CUSTOMER_ID }}
+          KEYWORD_PLANNER_BINARY: bin/kwp-mcp-go-linux-amd64
+          SEED_TEXT: ${{ inputs.seeds }}
+          RESEARCH_LANGUAGE: ${{ inputs.language }}
+          RESEARCH_GEO_TARGET: ${{ inputs.geo_target }}
+          RESEARCH_DEPTH: ${{ inputs.depth }}
+          RESEARCH_BATCH_SIZE: ${{ inputs.batch_size }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SEED_TEXT" > seeds.txt
+          python -m keyword_expander.cli \
+            --seed-file seeds.txt \
+            --output-dir artifacts \
+            --language "$RESEARCH_LANGUAGE" \
+            --geo-target "$RESEARCH_GEO_TARGET" \
+            --depth "$RESEARCH_DEPTH" \
+            --batch-size "$RESEARCH_BATCH_SIZE"
+
+      - name: Upload research files
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyword-research-${{ github.run_number }}
+          path: artifacts/keyword-research.*
+          if-no-files-found: error
+          retention-days: 14
