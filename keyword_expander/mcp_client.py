@@ -49,7 +49,7 @@ class KeywordPlannerClient:
         missing = [key for key in required if not env.get(key, "").strip()]
         if missing:
             raise KeywordPlannerError(
-                "Заповніть у файлі .env такі поля: " + ", ".join(missing)
+                "Не налаштовано обов’язкові змінні середовища або .env: " + ", ".join(missing)
             )
 
         self.process = subprocess.Popen(
