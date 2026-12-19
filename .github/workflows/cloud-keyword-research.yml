@@ -66,19 +66,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import json
-          import urllib.request
-          url = "https://api.github.com/repos/ncosentino/google-keyword-planner-mcp/releases/latest"
-          request = urllib.request.Request(url, headers={"User-Agent": "keyword-expander-cloud"})
-          with urllib.request.urlopen(request, timeout=30) as response:
-              release = json.load(response)
-          asset = next((item for item in release["assets"]
-                        if item["name"] == "kwp-mcp-go-linux-amd64"), None)
-          if asset is None:
-              raise SystemExit("Linux x64 MCP binary not found in the latest upstream release")
-          print(asset["browser_download_url"])
-          PY
           ASSET_URL="$(python - <<'PY'
           import json
           import urllib.request
