@@ -14,8 +14,15 @@ class KeywordPlannerError(RuntimeError):
 
 
 class KeywordPlannerClient:
-    def __init__(self, binary_path: str | Path = "bin/kwp-mcp-go-windows-amd64.exe"):
-        self.binary_path = Path(binary_path)
+    def __init__(self, binary_path: str | Path | None = None):
+        configured_path = binary_path or os.getenv("KEYWORD_PLANNER_BINARY")
+        if configured_path is None:
+            configured_path = (
+                "bin/kwp-mcp-go-windows-amd64.exe"
+                if os.name == "nt"
+                else "bin/kwp-mcp-go-linux-amd64"
+            )
+        self.binary_path = Path(configured_path)
         self.process: subprocess.Popen[str] | None = None
         self.request_id = 0
 
