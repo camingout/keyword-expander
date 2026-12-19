@@ -5,7 +5,7 @@ on:
     branches:
       - cloud-adaptation
     paths:
-      - "research-inputs/**"
+      - "research-inputs/seeds.txt"
   workflow_dispatch:
     inputs:
       seeds:
